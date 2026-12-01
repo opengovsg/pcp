@@ -45,7 +45,7 @@ async function rotateRefreshToken(): Promise<TokenState> {
 }
 
 async function retrieveRefreshToken(now: number): Promise<string> {
-  if (!tokens.refresh || now >= tokens.refresh.expiresAt) {
+  if (!tokens.refresh ||  tokens.refresh.expiresAt - now <= 60_000) {
     tokens.refresh = await rotateRefreshToken();
   }
   return tokens.refresh.value;
@@ -72,7 +72,7 @@ async function rotateAccessToken(refreshToken: string): Promise<TokenState> {
 async function retrieveAccessToken(): Promise<string> {
   const now = Date.now();
 
-  if (!tokens.access || now >= tokens.access.expiresAt) {
+  if (!tokens.access || tokens.access.expiresAt - now <= 60_000) {
     const refreshToken = await retrieveRefreshToken(now);
     tokens.access = await rotateAccessToken(refreshToken);
   }
@@ -131,9 +131,8 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const accessToken = await retrieveAccessToken();
-
   try {
+    const accessToken = await retrieveAccessToken();
     const fetchRes = await callMcpTool(accessToken, {
       searchVal,
       returnGeom: (url.searchParams.get("returnGeom") as "Y" | "N") ?? "Y",
