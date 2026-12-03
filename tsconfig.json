@@ -5,6 +5,7 @@
     "moduleResolution": "node16",
     "types": ["node"],
     "outDir": "./dist",
+    "rewriteRelativeImportExtensions": true,
     "rootDir": "./src",
     "strict": true,
     "esModuleInterop": true,
