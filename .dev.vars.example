@@ -1,0 +1,3 @@
+# Copy to .dev.vars for `npm run dev:worker`. Never commit .dev.vars.
+ONEMAP_EMAIL=
+ONEMAP_PASSWORD=

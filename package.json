@@ -10,11 +10,14 @@
     "start": "node --env-file .env.local src/index.ts",
     "dev": "node --inspect --env-file .env.local src/index.ts",
     "build": "tsc -p tsconfig.build.json",
-    "test": "node --test 'src/__tests__/**/*.test.ts'"
+    "test": "node --test 'src/**/__tests__/**/*.test.ts'",
+    "dev:worker": "wrangler dev",
+    "deploy:worker": "wrangler deploy"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "wrangler": "^4.169.1"
   },
   "keywords": []
 }

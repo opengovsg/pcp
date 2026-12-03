@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pcp",
+  "main": "src/cloudflare/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+
+  // Holds OneMap tokens ("token:" prefix) and cached postal code lookups ("cache:" prefix).
+  // Create the namespace once with `npx wrangler kv namespace create ONEMAP_KV`,
+  // then replace the id below with the one it prints. `wrangler dev` works without it.
+  "kv_namespaces": [
+    { "binding": "ONEMAP_KV", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }
+  ],
+
+  // Secrets are not stored here. Set them with:
+  //   npx wrangler secret put ONEMAP_EMAIL
+  //   npx wrangler secret put ONEMAP_PASSWORD
+  // For `wrangler dev`, put them in .dev.vars (see .dev.vars.example).
+  //
+  // Optional: override the gateway URL (defaults to DEFAULT_MCP_GATEWAY_URL in src/api.ts).
+  // "vars": { "MCP_GATEWAY_URL": "https://..." }
+}
