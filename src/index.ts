@@ -3,10 +3,25 @@ import http from "node:http";
 import { URL } from "node:url";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
-import { callMcpTool } from "./api.ts";
-import { retrieveAccessToken } from "./auth.ts";
+import { createOneMapClient } from "./api.ts";
+import { createTokenProvider, type TokenState } from "./auth.ts";
+import { createMemoryStore } from "./store.ts";
 
 const PORT = Number(process.env.PORT) || 3000;
+
+const { retrieveAccessToken } = createTokenProvider({
+  store: createMemoryStore<TokenState>(),
+  credentials: {
+    email: process.env.ONEMAP_EMAIL,
+    password: process.env.ONEMAP_PASSWORD,
+  },
+});
+
+const oneMap = createOneMapClient({
+  getAccessToken: retrieveAccessToken,
+  cache: createMemoryStore<string>(),
+  gatewayUrl: process.env.MCP_GATEWAY_URL,
+});
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
@@ -25,8 +40,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    const accessToken = await retrieveAccessToken();
-    const fetchRes = await callMcpTool(accessToken, {
+    const jsonTextResponse = await oneMap.searchAddress({
       searchVal,
       returnGeom: (url.searchParams.get("returnGeom") as "Y" | "N") ?? "Y",
       getAddrDetails: (url.searchParams.get("getAddrDetails") as "Y" | "N") ?? "N",
@@ -35,10 +49,7 @@ const server = http.createServer(async (req, res) => {
         : 1,
     });
 
-    const result = await fetchRes.json();
-
-    if (result?.result && !result.result.isError && result.result.content?.at(0)?.text) {
-      const jsonTextResponse = result.result.content?.at(0)?.text as string;
+    if (jsonTextResponse !== undefined) {
       res.writeHead(200, { "Content-Type": "application/json" });
       await pipeline(Readable.from([jsonTextResponse]), res);
     } else {
