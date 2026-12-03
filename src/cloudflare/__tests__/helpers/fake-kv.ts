@@ -5,8 +5,10 @@ type PutOptions = Parameters<KvNamespaceLike['put']>[2]
 
 /**
  * An in-memory stand-in for a Workers KV namespace. `raw` holds the stored
- * strings, and `putOptions` the options passed with the latest put of each key.
- * Like real KV, it rejects an `expirationTtl` under 60 seconds.
+ * strings, and `putOptions` the options (including metadata) passed with the
+ * latest put of each key. Like real KV, it rejects an `expirationTtl` under
+ * 60 seconds. It never expires entries itself, which mimics KV serving a
+ * cached copy after expiry.
  */
 export function fakeKv(): KvNamespaceLike & {
   raw: Map<string, string>
@@ -17,10 +19,13 @@ export function fakeKv(): KvNamespaceLike & {
   return {
     raw,
     putOptions,
-    async get(key, type) {
+    async getWithMetadata(key, type) {
       assert.equal(type, 'json')
       const value = raw.get(key)
-      return value === undefined ? null : JSON.parse(value)
+      return {
+        value: value === undefined ? null : JSON.parse(value),
+        metadata: value === undefined ? null : (putOptions.get(key)?.metadata ?? null),
+      }
     },
     async put(key, value, options) {
       if (options?.expirationTtl !== undefined && options.expirationTtl < 60) {
@@ -34,6 +39,7 @@ export function fakeKv(): KvNamespaceLike & {
     },
     async delete(key) {
       raw.delete(key)
+      putOptions.delete(key)
     },
   }
 }

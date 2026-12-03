@@ -1,5 +1,5 @@
 import { createOneMapClient, type OneMapClient } from '../api.ts'
-import { createTokenProvider, type TokenState } from '../auth.ts'
+import { createTokenProvider } from '../auth.ts'
 import { handleRequest } from '../handler.ts'
 import { createKvStore, type KvNamespaceLike } from './kv-store.ts'
 
@@ -20,7 +20,7 @@ function clientFor(env: Env): OneMapClient {
   let client = clients.get(env)
   if (!client) {
     const { retrieveAccessToken } = createTokenProvider({
-      store: createKvStore<TokenState>(env.ONEMAP_KV, 'token:'),
+      store: createKvStore<string>(env.ONEMAP_KV, 'token:'),
       credentials: { email: env.ONEMAP_EMAIL, password: env.ONEMAP_PASSWORD },
     })
     client = createOneMapClient({

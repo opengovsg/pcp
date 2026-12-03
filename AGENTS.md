@@ -51,6 +51,10 @@ still bundles: `npx wrangler deploy --dry-run --outdir <scratch dir>`. Never run
   (tokens, cache entries) uses the async `Store` interface. Values must be
   JSON-serialisable. Use `setBestEffort()` for cache-style writes, so a failed
   write never fails a request.
+- **A `Store` never returns an entry past its TTL.** Callers rely on this
+  instead of checking expiry themselves. Any new implementation must check
+  expiry on read rather than trust the backend, as `kv-store.ts` does with KV
+  metadata. Most backends expire entries lazily or serve cached copies.
 - **Default `fetch` must stay wrapped:** `(...args) => globalThis.fetch(...args)`.
   Workers throws "Illegal invocation" if `fetch` is called detached.
 - **Platform code lives in its own directory.** Cloudflare-specific code goes in

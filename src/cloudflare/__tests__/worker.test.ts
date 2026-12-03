@@ -74,25 +74,31 @@ test('serves a search end to end, keeping tokens and the cache in KV', async () 
   ])
 })
 
-test('cached lookups expire from KV after a year, and tokens when they do', async () => {
+test('cached lookups expire from KV after a year, and tokens a minute before they do', async () => {
   fakeOneMap()
   const e = env()
   const kv = e.ONEMAP_KV as ReturnType<typeof fakeKv>
 
+  const before = Date.now()
   await search(e)
 
-  const cacheKey = 'cache:' + JSON.stringify(['postal', '018956', 'Y', 'N', 1])
-  assert.deepEqual(kv.putOptions.get(cacheKey), {
-    expirationTtl: DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS,
-  })
-  // The fake tokens expire in about a day; allow a couple of seconds for the clock.
-  for (const key of ['token:access', 'token:refresh']) {
-    const ttl = kv.putOptions.get(key)?.expirationTtl ?? 0
-    assert.ok(ttl > 86400 - 3 && ttl <= 86400, `${key} TTL ${ttl}`)
+  const expectTtl = (key: string, low: number, high: number) => {
+    const options = kv.putOptions.get(key)
+    const ttl = options?.expirationTtl ?? 0
+    assert.ok(ttl >= low && ttl <= high, `${key} TTL ${ttl}`)
+    // The expiry time is also recorded as metadata, for the check on read.
+    const metadata = options?.metadata as { expiresAt: number } | undefined
+    assert.ok(metadata, `${key} has metadata`)
+    assert.ok(Math.abs(metadata.expiresAt - (before + ttl * 1000)) < 5_000, `${key} expiresAt`)
   }
-  const expiresAt = Number(FAR_FUTURE_S) * 1000
-  assert.deepEqual(JSON.parse(kv.raw.get('token:access') ?? ''), { value: 'a1', expiresAt })
-  assert.deepEqual(JSON.parse(kv.raw.get('token:refresh') ?? ''), { value: 'r1', expiresAt })
+
+  const cacheKey = 'cache:' + JSON.stringify(['postal', '018956', 'Y', 'N', 1])
+  expectTtl(cacheKey, DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS, DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS)
+  // The fake tokens expire in about a day; allow a couple of seconds for the clock.
+  expectTtl('token:access', 86400 - 63, 86400 - 60)
+  expectTtl('token:refresh', 86400 - 63, 86400 - 60)
+  assert.equal(kv.raw.get('token:access'), '"a1"')
+  assert.equal(kv.raw.get('token:refresh'), '"r1"')
 })
 
 test('a repeated postal code lookup is served from KV without calling OneMap', async () => {

@@ -1,6 +1,6 @@
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createTokenProvider, type TokenState } from '../auth.ts'
+import { createTokenProvider } from '../auth.ts'
 import { createMemoryStore, type SetOptions, type Store } from '../store.ts'
 
 const REFRESH_URL = 'https://www.onemap.gov.sg/api/mcp/auth/v1/token/refresh'
@@ -61,11 +61,11 @@ function fakeOneMap(opts: { refreshTtlMs?: number; accessTtlMs?: number } = {}) 
 }
 
 /** A memory store on the fake clock, so advancing it expires entries. */
-function storeFor(api: ReturnType<typeof fakeOneMap>): Store<TokenState> {
-  return createMemoryStore<TokenState>({ now: api.now })
+function storeFor(api: ReturnType<typeof fakeOneMap>): Store<string> {
+  return createMemoryStore<string>({ now: api.now })
 }
 
-function provider(api: ReturnType<typeof fakeOneMap>, store: Store<TokenState> = storeFor(api)) {
+function provider(api: ReturnType<typeof fakeOneMap>, store: Store<string> = storeFor(api)) {
   return createTokenProvider({
     store,
     credentials: { email: 'me@example.com', password: 'hunter2' },
@@ -91,11 +91,11 @@ test('first call fetches a refresh token, then an access token with it', async (
   ])
 })
 
-test('stores each token with its expiry, and a TTL ending when it expires', async () => {
+test('stores each token as a plain string until a minute before it expires', async () => {
   const api = fakeOneMap({ refreshTtlMs: 7200_000, accessTtlMs: 3600_000 })
-  const writes: { key: string; value: TokenState; options?: SetOptions }[] = []
+  const writes: { key: string; value: string; options?: SetOptions }[] = []
   const inner = storeFor(api)
-  const store: Store<TokenState> = {
+  const store: Store<string> = {
     ...inner,
     async set(key, value, options) {
       writes.push({ key, value, options })
@@ -106,31 +106,9 @@ test('stores each token with its expiry, and a TTL ending when it expires', asyn
   await provider(api, store).retrieveAccessToken()
 
   assert.deepEqual(writes, [
-    {
-      key: 'refresh',
-      value: { value: 'refresh-1', expiresAt: T0 + 7200_000 },
-      options: { ttlSeconds: 7200 },
-    },
-    {
-      key: 'access',
-      value: { value: 'access-1', expiresAt: T0 + 3600_000 },
-      options: { ttlSeconds: 3600 },
-    },
+    { key: 'refresh', value: 'refresh-1', options: { ttlSeconds: 7200 - 60 } },
+    { key: 'access', value: 'access-1', options: { ttlSeconds: 3600 - 60 } },
   ])
-})
-
-test('a stored token inside the renewal margin is not used, even if the store returns it', async () => {
-  const api = fakeOneMap({ accessTtlMs: 3600_000 })
-  // On the real clock, so it never expires anything while the fake clock moves:
-  // a stand-in for a store whose expiry lags, like Workers KV.
-  const laggingStore = createMemoryStore<TokenState>()
-  const tokens = provider(api, laggingStore)
-
-  await tokens.retrieveAccessToken()
-  api.advance(3600_000 - 60_000)
-
-  assert.equal((await laggingStore.get('access'))?.value, 'access-1')
-  assert.equal(await tokens.retrieveAccessToken(), 'access-2')
 })
 
 test('a token with under a minute left is used but not stored', async () => {
@@ -231,7 +209,7 @@ test('access endpoint errors propagate, and the next call retries', async () => 
 test('still returns a token when the store rejects writes', async (t) => {
   t.mock.method(console, 'warn', () => {})
   const api = fakeOneMap()
-  const store: Store<TokenState> = {
+  const store: Store<string> = {
     ...storeFor(api),
     async set() {
       throw new Error('KV PUT failed: 429 Too Many Requests')

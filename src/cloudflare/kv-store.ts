@@ -6,9 +6,19 @@ import type { Store } from '../store.ts'
  * binding satisfies it structurally.
  */
 export interface KvNamespaceLike {
-  get(key: string, type: 'json'): Promise<unknown>
-  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>
+  getWithMetadata(key: string, type: 'json'): Promise<{ value: unknown; metadata: unknown }>
+  put(
+    key: string,
+    value: string,
+    options?: { expirationTtl?: number; metadata?: unknown },
+  ): Promise<void>
   delete(key: string): Promise<void>
+}
+
+/** Stored as KV metadata on entries written with a TTL. */
+interface EntryMetadata {
+  /** When the entry expires, in milliseconds since the epoch. */
+  expiresAt: number
 }
 
 /**
@@ -19,7 +29,9 @@ export interface KvNamespaceLike {
  * Use `prefix` to keep several stores apart within one namespace.
  *
  * TTLs are passed to KV unchanged as its native `expirationTtl`, so KV deletes
- * expired entries itself.
+ * expired entries itself. KV may still serve a cached copy for a while after
+ * that, so the expiry time is also kept in the entry's KV metadata and checked
+ * on every read: an entry is never returned once its TTL has passed.
  *
  * KV does not accept a TTL under 60 seconds. `set()` with a shorter
  * `ttlSeconds` rejects with KV's error, and nothing is written: any existing
@@ -27,18 +39,30 @@ export interface KvNamespaceLike {
  * so the caller decides what to do. With `setBestEffort()`, the failure is
  * logged and the request carries on.
  */
-export function createKvStore<V>(kv: KvNamespaceLike, prefix = ''): Store<V> {
+export function createKvStore<V>(
+  kv: KvNamespaceLike,
+  prefix = '',
+  { now = Date.now }: { now?: () => number } = {},
+): Store<V> {
   return {
     async get(key) {
-      const value = await kv.get(prefix + key, 'json')
-      return value === null ? undefined : (value as V)
+      const { value, metadata } = await kv.getWithMetadata(prefix + key, 'json')
+      if (value === null) {
+        return undefined
+      }
+      const { expiresAt } = (metadata ?? {}) as Partial<EntryMetadata>
+      if (typeof expiresAt === 'number' && now() >= expiresAt) {
+        return undefined
+      }
+      return value as V
     },
     async set(key, value, options) {
       const serialised = JSON.stringify(value)
       if (options?.ttlSeconds === undefined) {
         await kv.put(prefix + key, serialised)
       } else {
-        await kv.put(prefix + key, serialised, { expirationTtl: options.ttlSeconds })
+        const metadata: EntryMetadata = { expiresAt: now() + options.ttlSeconds * 1000 }
+        await kv.put(prefix + key, serialised, { expirationTtl: options.ttlSeconds, metadata })
       }
     },
     async delete(key) {

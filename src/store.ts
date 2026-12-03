@@ -3,6 +3,12 @@
  *
  * Values must be JSON-serialisable, so that implementations backed by a shared
  * remote store (e.g. Workers KV, DynamoDB, Redis) can serialise them.
+ *
+ * Contract: once an entry's TTL has passed, `get()` never returns it, even if
+ * the backing store has not deleted it yet. Many backends expire entries
+ * lazily or serve cached copies, so implementations must check expiry on read
+ * rather than rely on the backend alone. Callers can then trust anything
+ * `get()` returns to be within its TTL.
  */
 export interface Store<V> {
   get(key: string): Promise<V | undefined>

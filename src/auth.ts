@@ -4,7 +4,7 @@ const MCP_AUTH_BASE = 'https://www.onemap.gov.sg/api/mcp'
 const RENEW_MARGIN_MS = 60_000
 
 /** A token as issued by OneMap. */
-export interface TokenState {
+interface IssuedToken {
   value: string
   /** When the token expires, in milliseconds since the epoch. */
   expiresAt: number
@@ -12,19 +12,14 @@ export interface TokenState {
 
 export interface TokenProviderDeps {
   /**
-   * Holds the "refresh" and "access" tokens. Entries are stored with a TTL so
-   * the store can drop expired tokens, but freshness is always checked on
-   * read: a store's expiry is not guaranteed to be exact.
+   * Holds the "refresh" and "access" tokens, each until a minute before it
+   * expires. Relies on the Store contract that `get()` never returns an entry
+   * past its TTL, so anything it returns is fresh.
    */
-  store: Store<TokenState>
+  store: Store<string>
   credentials: { email?: string; password?: string }
   fetch?: typeof fetch
   now?: () => number
-}
-
-/** A token is considered fresh until a minute before it expires. */
-function isFresh(token: TokenState | undefined, at: number): token is TokenState {
-  return token !== undefined && token.expiresAt - at > RENEW_MARGIN_MS
 }
 
 export function createTokenProvider({
@@ -38,18 +33,18 @@ export function createTokenProvider({
   let inFlightRefresh: Promise<string> | undefined
 
   /**
-   * Stores a token, with a TTL ending when it expires.
-   * A token is stored only if its expiry is beyond the renewal margin.
+   * Stores a token until a minute before it expires. This is the only place
+   * freshness is checked: a token with under a minute left is used once, but
+   * not stored.
    */
-  async function storeToken(key: string, token: TokenState): Promise<void> {
-    const at = now()
-    if (isFresh(token, at)) {
-      const ttlSeconds = Math.ceil((token.expiresAt - at) / 1000)
-      await setBestEffort(store, key, token, { ttlSeconds })
+  async function storeToken(key: string, token: IssuedToken): Promise<void> {
+    const ttlSeconds = Math.floor((token.expiresAt - now() - RENEW_MARGIN_MS) / 1000)
+    if (ttlSeconds > 0) {
+      await setBestEffort(store, key, token.value, { ttlSeconds })
     }
   }
 
-  async function rotateRefreshToken(): Promise<TokenState> {
+  async function rotateRefreshToken(): Promise<IssuedToken> {
     const res = await fetch(`${MCP_AUTH_BASE}/auth/v1/token/refresh`, {
       method: 'POST',
       headers: {
@@ -69,15 +64,15 @@ export function createTokenProvider({
 
   async function retrieveRefreshToken(): Promise<string> {
     const stored = await store.get('refresh')
-    if (isFresh(stored, now())) {
-      return stored.value
+    if (stored !== undefined) {
+      return stored
     }
     const refresh = await rotateRefreshToken()
     await storeToken('refresh', refresh)
     return refresh.value
   }
 
-  async function rotateAccessToken(refreshToken: string): Promise<TokenState> {
+  async function rotateAccessToken(refreshToken: string): Promise<IssuedToken> {
     const res = await fetch(`${MCP_AUTH_BASE}/auth/v1/token`, {
       method: 'POST',
       headers: {
@@ -104,8 +99,8 @@ export function createTokenProvider({
 
   async function retrieveAccessToken(): Promise<string> {
     const stored = await store.get('access')
-    if (isFresh(stored, now())) {
-      return stored.value
+    if (stored !== undefined) {
+      return stored
     }
     // Concurrent callers in this instance share one refresh.
     inFlightRefresh ??= refreshAccessToken().finally(() => {
