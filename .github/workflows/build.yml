@@ -1,0 +1,43 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+  # Lets setup-chainctl exchange the workflow's OIDC token for a Chainguard identity.
+  id-token: write
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ci:
+    name: CI
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 -> v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Use Node.js
+        # actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce -> v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 'lts/*'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+      - name: Configure Chainguard registry
+        # setup-chainctl@2cddd35a2f120d9973e58094dc6878c93cf58c28 -> v0.5.1
+        uses: chainguard-dev/setup-chainctl@2cddd35a2f120d9973e58094dc6878c93cf58c28
+        with:
+          identity: ${{secrets.CGR_ASSUMED_ID}}
+
+      - name: Set up .npmrc for CGR registry
+        run: |
+          chainctl auth configure-npm --org-name open.gov.sg
+          ex -sc 'g/javascript\/:/t.|s/javascript/javascript-upstream/|x' .npmrc
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Bundle the Worker without deploying
+        run: npx wrangler deploy --dry-run --outdir dist-worker

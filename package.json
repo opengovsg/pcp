@@ -11,6 +11,7 @@
     "start": "node --env-file .env.local src/index.ts",
     "dev": "node --inspect --env-file .env.local src/index.ts",
     "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
     "test": "node --test 'src/**/__tests__/**/*.test.ts'",
     "lint": "oxlint",
     "format": "oxfmt",
