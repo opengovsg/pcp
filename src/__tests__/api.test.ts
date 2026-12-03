@@ -255,6 +255,20 @@ test("a failed postal code lookup is not cached, and the next one fetches again"
   assert.equal(fetchCalls.length, 2);
 });
 
+test("still returns the payload when the cache rejects writes", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { client } = setup(undefined, {
+    cache: {
+      ...createMemoryStore<string>(),
+      async set() {
+        throw new Error("KV PUT failed: 429 Too Many Requests");
+      },
+    },
+  });
+
+  assert.equal(await client.searchAddress({ searchVal: "018956" }), POSTAL_PAYLOAD);
+});
+
 test("returnGeom, getAddrDetails and pageNum each get their own cache entry", async () => {
   const { client, fetchCalls } = setup();
   const variants = [

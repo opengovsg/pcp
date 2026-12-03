@@ -1,4 +1,4 @@
-import type { Store } from "./store.ts";
+import { setBestEffort, type Store } from "./store.ts";
 
 const MCP_AUTH_BASE = "https://www.onemap.gov.sg/api/mcp";
 const RENEW_MARGIN_MS = 60_000;
@@ -52,7 +52,7 @@ export function createTokenProvider({
     let refresh = await store.get("refresh");
     if (!isFresh(refresh, at)) {
       refresh = await rotateRefreshToken();
-      await store.set("refresh", refresh);
+      await setBestEffort(store, "refresh", refresh);
     }
     return refresh.value;
   }
@@ -78,7 +78,7 @@ export function createTokenProvider({
   async function refreshAccessToken(): Promise<string> {
     const refreshToken = await retrieveRefreshToken(now());
     const access = await rotateAccessToken(refreshToken);
-    await store.set("access", access);
+    await setBestEffort(store, "access", access);
     return access.value;
   }
 

@@ -1,6 +1,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createMemoryStore } from "../store.ts";
+import { createMemoryStore, setBestEffort, type Store } from "../store.ts";
+
+test("setBestEffort writes the value", async () => {
+  const store = createMemoryStore<string>();
+  await setBestEffort(store, "k", "v");
+  assert.equal(await store.get("k"), "v");
+});
+
+test("setBestEffort logs a failed write instead of throwing", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const failing: Store<string> = {
+    ...createMemoryStore<string>(),
+    async set() {
+      throw new Error("429 Too Many Requests");
+    },
+  };
+
+  await setBestEffort(failing, "k", "v");
+
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0].arguments[0]), /"k"/);
+});
 
 test("get returns undefined for a missing key", async () => {
   const store = createMemoryStore<string>();

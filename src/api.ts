@@ -1,4 +1,4 @@
-import type { Store } from "./store.ts";
+import { setBestEffort, type Store } from "./store.ts";
 
 export const DEFAULT_MCP_GATEWAY_URL = "https://public-onemap-gateway-hoaiixjtvz.gateway.bedrock-agentcore.ap-southeast-1.amazonaws.com/mcp";
 
@@ -111,7 +111,7 @@ export function createOneMapClient({
 
     const payload = await callMcpTool(params);
     if (key !== undefined && payload !== undefined && hasResults(payload)) {
-      await cache.set(key, payload);
+      await setBestEffort(cache, key, payload);
     }
     return payload;
   }

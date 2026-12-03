@@ -182,6 +182,19 @@ test("access endpoint errors propagate, and the next call retries", async () => 
   assert.equal(await tokens.retrieveAccessToken(), "access-1");
 });
 
+test("still returns a token when the store rejects writes", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const api = fakeOneMap();
+  const store: Store<TokenState> = {
+    ...createMemoryStore<TokenState>(),
+    async set() {
+      throw new Error("KV PUT failed: 429 Too Many Requests");
+    },
+  };
+
+  assert.equal(await provider(api, store).retrieveAccessToken(), "access-1");
+});
+
 test("defaults to globalThis.fetch and Date.now when not injected", async () => {
   const api = fakeOneMap({ refreshTtlMs: 1e13, accessTtlMs: 1e13 });
   globalThis.fetch = api.fetch;
