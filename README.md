@@ -17,12 +17,13 @@ It runs as a Node.js server, or on Cloudflare Workers with Workers KV.
 GET /search?searchVal=018956
 ```
 
-| Parameter        | Required | Default | Description                         |
-| ---------------- | -------- | ------- | ----------------------------------- |
-| `searchVal`      | Yes      |         | A postal code, address or building. |
-| `returnGeom`     | No       | `Y`     | `Y` or `N`: include coordinates.    |
-| `getAddrDetails` | No       | `N`     | `Y` or `N`: include address fields. |
-| `pageNum`        | No       | `1`     | Page of results to return.          |
+| Parameter        | Required | Default | Description                          |
+| ---------------- | -------- | ------- | ------------------------------------ |
+| `searchVal`      | Yes      |         | A postal code, address or building.  |
+| `returnGeom`     | No       | `Y`     | `Y` or `N`: include coordinates.     |
+| `getAddrDetails` | No       | `N`     | `Y` or `N`: include address fields.  |
+| `pageNum`        | No       | `1`     | Page of results to return.           |
+| `f`              | No       | `json`  | Response format: `json` or `jsonfg`. |
 
 Responses:
 
@@ -31,8 +32,52 @@ Responses:
   OneMap returns no usable result.
 - **400**: `searchVal` is missing.
 - **404**: any path other than `/search`.
+- **400**: `f` is not a supported format.
 - **502**: OneMap or its token endpoints returned an error. The body is
   `{"error": "<message>"}`.
+
+### JSON-FG
+
+`f=jsonfg` returns the results as a [JSON-FG](https://docs.ogc.org/is/21-045r1/21-045r1.html)
+1.0.0 `FeatureCollection`, which GIS tools such as QGIS and GDAL can load
+directly from the URL. It is served as `application/geo+json`, and plain
+GeoJSON readers can use it too.
+
+```
+GET /search?searchVal=018956&f=jsonfg
+```
+
+```json
+{
+  "type": "FeatureCollection",
+  "conformsTo": ["http://www.opengis.net/spec/json-fg-1/1.0/conf/core"],
+  "coordRefSys": "http://www.opengis.net/def/crs/EPSG/0/3414",
+  "numberMatched": 1,
+  "numberReturned": 1,
+  "links": [
+    { "rel": "profile", "href": "http://www.opengis.net/def/profile/OGC/0/jsonfg-plus" },
+    { "rel": "self", "href": "…", "type": "application/geo+json" }
+  ],
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [103.8584053916593, 1.282397137717063] },
+      "place": { "type": "Point", "coordinates": [29426.49351353012, 30791.95647611376] },
+      "properties": { "SEARCHVAL": "SANDS EXPO AND CONVENTION CENTRE", "…": "…" }
+    }
+  ]
+}
+```
+
+- `geometry` is WGS 84, as `[longitude, latitude]`.
+- `place` is SVY21 (EPSG:3414), in that CRS's official axis order:
+  `[northing, easting]`, which is OneMap's `[Y, X]`. Some tools assume easting
+  first, so check yours.
+- `properties` is OneMap's result, unchanged.
+- `numberMatched`, `numberReturned` and the `prev`/`next` links follow
+  OGC API – Features.
+- `returnGeom` is ignored: coordinates are always requested.
+- A search with no usable result returns an empty `FeatureCollection`.
 
 ### Caching
 
@@ -145,6 +190,7 @@ src/
   index.ts             Node server: wires up config and in-memory stores
   handler.ts           /search routing, shared by Node and Workers
   api.ts               OneMap search client, with postal code caching
+  json-fg.ts           Converts OneMap results to JSON-FG
   auth.ts              OneMap token handling
   store.ts             Store interface and in-memory implementation
   cloudflare/

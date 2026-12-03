@@ -1,8 +1,34 @@
 import type { OneMapClient } from './api.ts'
+import { JSONFG_PLUS_PROFILE, toJsonFg } from './json-fg.ts'
+
+/**
+ * Response formats, selected with the `f` query parameter:
+ * - `json` (default): OneMap's search response, as-is.
+ * - `jsonfg`: a JSON-FG FeatureCollection, served as `application/geo+json`.
+ *   See {@link toJsonFg}.
+ */
+const FORMATS = ['json', 'jsonfg'] as const
+type Format = (typeof FORMATS)[number]
+
+function isFormat(value: string): value is Format {
+  return (FORMATS as readonly string[]).includes(value)
+}
 
 /**
  * Handles a /search request using web-standard Request and Response, so the
  * same routing serves the Node server (index.ts) and fetch-style runtimes.
+ *
+ * @param request - The incoming request. Its query parameters are:
+ *   - `searchVal` (required): a postal code, address or building name.
+ *   - `returnGeom`: `Y` (default) or `N`. Always `Y` when `f` is `jsonfg`.
+ *   - `getAddrDetails`: `Y` or `N` (default).
+ *   - `pageNum`: the page of results to return. Defaults to 1.
+ *   - `f`: the response format, one of {@link FORMATS}. Defaults to `json`.
+ * @param oneMap - The client used to search OneMap.
+ * @returns The search results in the requested format with status 200;
+ *   400 if `searchVal` is missing or `f` is unsupported; 404 for any path
+ *   other than /search; or 502 if OneMap fails or returns an unrecognisable
+ *   response. Error bodies are JSON: `{ "error": "<message>" }`.
  */
 export async function handleRequest(request: Request, oneMap: OneMapClient): Promise<Response> {
   const url = new URL(request.url)
@@ -16,13 +42,40 @@ export async function handleRequest(request: Request, oneMap: OneMapClient): Pro
     return Response.json({ error: 'searchVal is required' }, { status: 400 })
   }
 
+  const format = url.searchParams.get('f') ?? 'json'
+  if (!isFormat(format)) {
+    return Response.json(
+      { error: `Unsupported format "${format}". Use one of: ${FORMATS.join(', ')}` },
+      { status: 400 },
+    )
+  }
+
+  const pageNum = url.searchParams.get('pageNum') ? Number(url.searchParams.get('pageNum')) : 1
+
   try {
     const jsonTextResponse = await oneMap.searchAddress({
       searchVal,
-      returnGeom: (url.searchParams.get('returnGeom') as 'Y' | 'N') ?? 'Y',
+      // JSON-FG needs coordinates, so always ask OneMap for them.
+      returnGeom:
+        format === 'jsonfg' ? 'Y' : ((url.searchParams.get('returnGeom') as 'Y' | 'N') ?? 'Y'),
       getAddrDetails: (url.searchParams.get('getAddrDetails') as 'Y' | 'N') ?? 'N',
-      pageNum: url.searchParams.get('pageNum') ? Number(url.searchParams.get('pageNum')) : 1,
+      pageNum,
     })
+
+    if (format === 'jsonfg') {
+      const pageLink = (page: number) => {
+        const link = new URL(url)
+        link.searchParams.set('pageNum', String(page))
+        return link.toString()
+      }
+      return Response.json(toJsonFg(jsonTextResponse, pageLink, pageNum), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/geo+json',
+          Link: `<${JSONFG_PLUS_PROFILE}>; rel="profile"`,
+        },
+      })
+    }
 
     return new Response(jsonTextResponse ?? JSON.stringify({}), {
       status: 200,
