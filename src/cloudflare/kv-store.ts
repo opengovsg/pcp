@@ -18,8 +18,14 @@ export interface KvNamespaceLike {
  * in other locations, and writes to the same key are limited to one per second.
  * Use `prefix` to keep several stores apart within one namespace.
  *
- * TTLs map to KV's native `expirationTtl`, so KV deletes expired entries itself.
- * KV rejects TTLs under 60 seconds.
+ * TTLs are passed to KV unchanged as its native `expirationTtl`, so KV deletes
+ * expired entries itself.
+ *
+ * KV does not accept a TTL under 60 seconds. `set()` with a shorter
+ * `ttlSeconds` rejects with KV's error, and nothing is written: any existing
+ * entry for the key is left as it was. The TTL is neither raised nor dropped,
+ * so the caller decides what to do. With `setBestEffort()`, the failure is
+ * logged and the request carries on.
  */
 export function createKvStore<V>(kv: KvNamespaceLike, prefix = ''): Store<V> {
   return {

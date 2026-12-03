@@ -55,6 +55,23 @@ test('a TTL is passed to KV as expirationTtl', async () => {
   assert.deepEqual(kv.putOptions.get('cache:k'), { expirationTtl: 31_536_000 })
 })
 
+test('a TTL under 60 seconds is passed through, so KV rejects it and nothing is written', async () => {
+  const kv = fakeKv()
+  const store = createKvStore<string>(kv)
+  await store.set('k', 'old', { ttlSeconds: 3600 })
+
+  await assert.rejects(store.set('k', 'new', { ttlSeconds: 59 }), /expiration_ttl of 59/)
+
+  assert.equal(await store.get('k'), 'old')
+  assert.deepEqual(kv.putOptions.get('k'), { expirationTtl: 3600 })
+})
+
+test('a TTL of exactly 60 seconds is accepted unchanged', async () => {
+  const kv = fakeKv()
+  await createKvStore<string>(kv).set('k', 'v', { ttlSeconds: 60 })
+  assert.deepEqual(kv.putOptions.get('k'), { expirationTtl: 60 })
+})
+
 test('without a TTL, no put options are sent', async () => {
   const kv = fakeKv()
   await createKvStore<string>(kv).set('k', 'v')

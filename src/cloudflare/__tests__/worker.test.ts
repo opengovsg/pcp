@@ -74,7 +74,7 @@ test('serves a search end to end, keeping tokens and the cache in KV', async () 
   ])
 })
 
-test('cached lookups expire from KV after a year, while tokens are written without a TTL', async () => {
+test('cached lookups expire from KV after a year, and tokens when they do', async () => {
   fakeOneMap()
   const e = env()
   const kv = e.ONEMAP_KV as ReturnType<typeof fakeKv>
@@ -85,8 +85,14 @@ test('cached lookups expire from KV after a year, while tokens are written witho
   assert.deepEqual(kv.putOptions.get(cacheKey), {
     expirationTtl: DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS,
   })
-  assert.equal(kv.putOptions.get('token:access'), undefined)
-  assert.equal(kv.putOptions.get('token:refresh'), undefined)
+  // The fake tokens expire in about a day; allow a couple of seconds for the clock.
+  for (const key of ['token:access', 'token:refresh']) {
+    const ttl = kv.putOptions.get(key)?.expirationTtl ?? 0
+    assert.ok(ttl > 86400 - 3 && ttl <= 86400, `${key} TTL ${ttl}`)
+  }
+  const expiresAt = Number(FAR_FUTURE_S) * 1000
+  assert.deepEqual(JSON.parse(kv.raw.get('token:access') ?? ''), { value: 'a1', expiresAt })
+  assert.deepEqual(JSON.parse(kv.raw.get('token:refresh') ?? ''), { value: 'r1', expiresAt })
 })
 
 test('a repeated postal code lookup is served from KV without calling OneMap', async () => {
