@@ -1,286 +1,308 @@
-import { afterEach, test } from "node:test";
-import assert from "node:assert/strict";
-import { createOneMapClient, DEFAULT_MCP_GATEWAY_URL, type OneMapClientDeps } from "../api.ts";
-import { createMemoryStore } from "../store.ts";
+import { afterEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createOneMapClient, DEFAULT_MCP_GATEWAY_URL, type OneMapClientDeps } from '../api.ts'
+import { createMemoryStore } from '../store.ts'
 
 interface FetchCall {
-  url: string;
-  init: RequestInit;
+  url: string
+  init: RequestInit
 }
 
 const POSTAL_PAYLOAD = JSON.stringify({
   found: 1,
   totalNumPages: 1,
   pageNum: 1,
-  results: [{ SEARCHVAL: "SANDS EXPO AND CONVENTION CENTRE", POSTAL: "018956" }],
-});
-const EMPTY_PAYLOAD = JSON.stringify({ found: 0, totalNumPages: 0, pageNum: 1, results: [] });
+  results: [{ SEARCHVAL: 'SANDS EXPO AND CONVENTION CENTRE', POSTAL: '018956' }],
+})
+const EMPTY_PAYLOAD = JSON.stringify({ found: 0, totalNumPages: 0, pageNum: 1, results: [] })
 
 /** Wraps a OneMap payload in the MCP tools/call response envelope. */
 function mcpResponse(text: string, opts: { isError?: boolean } = {}): Response {
   return Response.json({
-    jsonrpc: "2.0",
+    jsonrpc: '2.0',
     id: 1,
-    result: { content: [{ type: "text", text }], isError: opts.isError ?? false },
-  });
+    result: { content: [{ type: 'text', text }], isError: opts.isError ?? false },
+  })
 }
 
-function setup(respond: () => Response = () => mcpResponse(POSTAL_PAYLOAD), deps: Partial<OneMapClientDeps> = {}) {
-  const fetchCalls: FetchCall[] = [];
-  let tokenCalls = 0;
-  const cache = createMemoryStore<string>();
+function setup(
+  respond: () => Response = () => mcpResponse(POSTAL_PAYLOAD),
+  deps: Partial<OneMapClientDeps> = {},
+) {
+  const fetchCalls: FetchCall[] = []
+  let tokenCalls = 0
+  const cache = createMemoryStore<string>()
   const client = createOneMapClient({
     getAccessToken: async () => {
-      tokenCalls += 1;
-      return "token-abc";
+      tokenCalls += 1
+      return 'token-abc'
     },
     cache,
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
-      fetchCalls.push({ url: String(input), init: init ?? {} });
-      return respond();
+      fetchCalls.push({ url: String(input), init: init ?? {} })
+      return respond()
     }) as typeof fetch,
     ...deps,
-  });
-  return { client, cache, fetchCalls, tokenCalls: () => tokenCalls };
+  })
+  return { client, cache, fetchCalls, tokenCalls: () => tokenCalls }
 }
 
 function bodyOf(call: FetchCall): any {
-  return JSON.parse(call.init.body as string);
+  return JSON.parse(call.init.body as string)
 }
 
-const originalFetch = globalThis.fetch;
+const originalFetch = globalThis.fetch
 afterEach(() => {
-  globalThis.fetch = originalFetch;
-});
+  globalThis.fetch = originalFetch
+})
 
 // --- request shape ---
 
-test("POSTs a JSON-RPC tools/call to the gateway with a bearer token", async () => {
-  const { client, fetchCalls } = setup();
+test('POSTs a JSON-RPC tools/call to the gateway with a bearer token', async () => {
+  const { client, fetchCalls } = setup()
 
-  await client.searchAddress({ searchVal: "Raffles Place" });
+  await client.searchAddress({ searchVal: 'Raffles Place' })
 
-  assert.equal(fetchCalls.length, 1);
-  const [call] = fetchCalls;
-  assert.equal(call.url, DEFAULT_MCP_GATEWAY_URL);
-  assert.equal(call.init.method, "POST");
-  const headers = call.init.headers as Record<string, string>;
-  assert.equal(headers["Content-Type"], "application/json");
-  assert.equal(headers["Accept"], "application/json");
-  assert.equal(headers["Authorization"], "Bearer token-abc");
-  const body = bodyOf(call);
-  assert.equal(body.jsonrpc, "2.0");
-  assert.equal(body.method, "tools/call");
-  assert.equal(body.params.name, "address___search");
-  assert.deepEqual(body.params.arguments, { searchVal: "Raffles Place" });
-});
+  assert.equal(fetchCalls.length, 1)
+  const [call] = fetchCalls
+  assert.equal(call.url, DEFAULT_MCP_GATEWAY_URL)
+  assert.equal(call.init.method, 'POST')
+  const headers = call.init.headers as Record<string, string>
+  assert.equal(headers['Content-Type'], 'application/json')
+  assert.equal(headers['Accept'], 'application/json')
+  assert.equal(headers['Authorization'], 'Bearer token-abc')
+  const body = bodyOf(call)
+  assert.equal(body.jsonrpc, '2.0')
+  assert.equal(body.method, 'tools/call')
+  assert.equal(body.params.name, 'address___search')
+  assert.deepEqual(body.params.arguments, { searchVal: 'Raffles Place' })
+})
 
-test("uses a custom gateway URL when given", async () => {
-  const { client, fetchCalls } = setup(undefined, { gatewayUrl: "http://gateway.test/mcp" });
+test('uses a custom gateway URL when given', async () => {
+  const { client, fetchCalls } = setup(undefined, { gatewayUrl: 'http://gateway.test/mcp' })
 
-  await client.searchAddress({ searchVal: "a" });
+  await client.searchAddress({ searchVal: 'a' })
 
-  assert.equal(fetchCalls[0].url, "http://gateway.test/mcp");
-});
+  assert.equal(fetchCalls[0].url, 'http://gateway.test/mcp')
+})
 
-test("forwards all optional search arguments when provided", async () => {
-  const { client, fetchCalls } = setup();
+test('forwards all optional search arguments when provided', async () => {
+  const { client, fetchCalls } = setup()
 
-  await client.searchAddress({ searchVal: "Raffles", returnGeom: "N", getAddrDetails: "Y", pageNum: 3 });
+  await client.searchAddress({
+    searchVal: 'Raffles',
+    returnGeom: 'N',
+    getAddrDetails: 'Y',
+    pageNum: 3,
+  })
 
   assert.deepEqual(bodyOf(fetchCalls[0]).params.arguments, {
-    searchVal: "Raffles",
-    returnGeom: "N",
-    getAddrDetails: "Y",
+    searchVal: 'Raffles',
+    returnGeom: 'N',
+    getAddrDetails: 'Y',
     pageNum: 3,
-  });
-});
+  })
+})
 
-test("omits optional search arguments that are not provided", async () => {
-  const { client, fetchCalls } = setup();
+test('omits optional search arguments that are not provided', async () => {
+  const { client, fetchCalls } = setup()
 
-  await client.searchAddress({ searchVal: "x" });
+  await client.searchAddress({ searchVal: 'x' })
 
-  assert.deepEqual(Object.keys(bodyOf(fetchCalls[0]).params.arguments), ["searchVal"]);
-});
+  assert.deepEqual(Object.keys(bodyOf(fetchCalls[0]).params.arguments), ['searchVal'])
+})
 
-test("increments the JSON-RPC id on every call, starting at 1", async () => {
-  const { client, fetchCalls } = setup();
+test('increments the JSON-RPC id on every call, starting at 1', async () => {
+  const { client, fetchCalls } = setup()
 
-  await client.searchAddress({ searchVal: "a" });
-  await client.searchAddress({ searchVal: "b" });
-  await client.searchAddress({ searchVal: "c" });
+  await client.searchAddress({ searchVal: 'a' })
+  await client.searchAddress({ searchVal: 'b' })
+  await client.searchAddress({ searchVal: 'c' })
 
-  assert.deepEqual(fetchCalls.map((c) => bodyOf(c).id), [1, 2, 3]);
-});
+  assert.deepEqual(
+    fetchCalls.map((c) => bodyOf(c).id),
+    [1, 2, 3],
+  )
+})
 
-test("defaults to globalThis.fetch when not injected", async () => {
-  const calls: string[] = [];
+test('defaults to globalThis.fetch when not injected', async () => {
+  const calls: string[] = []
   globalThis.fetch = (async (input: string | URL | Request) => {
-    calls.push(String(input));
-    return mcpResponse(POSTAL_PAYLOAD);
-  }) as typeof fetch;
-  const client = createOneMapClient({ getAccessToken: async () => "t", cache: createMemoryStore() });
+    calls.push(String(input))
+    return mcpResponse(POSTAL_PAYLOAD)
+  }) as typeof fetch
+  const client = createOneMapClient({ getAccessToken: async () => 't', cache: createMemoryStore() })
 
-  assert.equal(await client.searchAddress({ searchVal: "a" }), POSTAL_PAYLOAD);
-  assert.deepEqual(calls, [DEFAULT_MCP_GATEWAY_URL]);
-});
+  assert.equal(await client.searchAddress({ searchVal: 'a' }), POSTAL_PAYLOAD)
+  assert.deepEqual(calls, [DEFAULT_MCP_GATEWAY_URL])
+})
 
 // --- response handling ---
 
-test("returns the text payload of a successful tool call", async () => {
-  const { client } = setup();
-  assert.equal(await client.searchAddress({ searchVal: "a" }), POSTAL_PAYLOAD);
-});
+test('returns the text payload of a successful tool call', async () => {
+  const { client } = setup()
+  assert.equal(await client.searchAddress({ searchVal: 'a' }), POSTAL_PAYLOAD)
+})
 
-test("returns undefined when the tool call reports an error", async () => {
-  const { client } = setup(() => mcpResponse("boom", { isError: true }));
-  assert.equal(await client.searchAddress({ searchVal: "a" }), undefined);
-});
+test('returns undefined when the tool call reports an error', async () => {
+  const { client } = setup(() => mcpResponse('boom', { isError: true }))
+  assert.equal(await client.searchAddress({ searchVal: 'a' }), undefined)
+})
 
-test("returns undefined when the response has no result or no text content", async () => {
-  for (const body of [{}, { result: {} }, { result: { content: [] } }, { result: { content: [{ text: "" }] } }]) {
-    const { client } = setup(() => Response.json(body));
-    assert.equal(await client.searchAddress({ searchVal: "a" }), undefined, JSON.stringify(body));
+test('returns undefined when the response has no result or no text content', async () => {
+  for (const body of [
+    {},
+    { result: {} },
+    { result: { content: [] } },
+    { result: { content: [{ text: '' }] } },
+  ]) {
+    const { client } = setup(() => Response.json(body))
+    assert.equal(await client.searchAddress({ searchVal: 'a' }), undefined, JSON.stringify(body))
   }
-});
+})
 
-test("throws with status and statusText when the gateway returns a non-OK status", async () => {
-  const { client } = setup(() => new Response("nope", { status: 401, statusText: "Unauthorized" }));
-  await assert.rejects(client.searchAddress({ searchVal: "a" }), {
-    message: "MCP endpoint error: 401 Unauthorized",
-  });
-});
+test('throws with status and statusText when the gateway returns a non-OK status', async () => {
+  const { client } = setup(() => new Response('nope', { status: 401, statusText: 'Unauthorized' }))
+  await assert.rejects(client.searchAddress({ searchVal: 'a' }), {
+    message: 'MCP endpoint error: 401 Unauthorized',
+  })
+})
 
-test("throws on 5xx responses too", async () => {
-  const { client } = setup(() => new Response("boom", { status: 503, statusText: "Service Unavailable" }));
-  await assert.rejects(client.searchAddress({ searchVal: "a" }), {
-    message: "MCP endpoint error: 503 Service Unavailable",
-  });
-});
+test('throws on 5xx responses too', async () => {
+  const { client } = setup(
+    () => new Response('boom', { status: 503, statusText: 'Service Unavailable' }),
+  )
+  await assert.rejects(client.searchAddress({ searchVal: 'a' }), {
+    message: 'MCP endpoint error: 503 Service Unavailable',
+  })
+})
 
-test("propagates network errors from fetch", async () => {
+test('propagates network errors from fetch', async () => {
   const { client } = setup(() => {
-    throw new TypeError("fetch failed");
-  });
-  await assert.rejects(client.searchAddress({ searchVal: "a" }), TypeError);
-});
+    throw new TypeError('fetch failed')
+  })
+  await assert.rejects(client.searchAddress({ searchVal: 'a' }), TypeError)
+})
 
-test("propagates errors from getAccessToken without calling the gateway", async () => {
+test('propagates errors from getAccessToken without calling the gateway', async () => {
   const { client, fetchCalls } = setup(undefined, {
     getAccessToken: async () => {
-      throw new Error("token endpoint down");
+      throw new Error('token endpoint down')
     },
-  });
-  await assert.rejects(client.searchAddress({ searchVal: "018956" }), { message: "token endpoint down" });
-  assert.equal(fetchCalls.length, 0);
-});
+  })
+  await assert.rejects(client.searchAddress({ searchVal: '018956' }), {
+    message: 'token endpoint down',
+  })
+  assert.equal(fetchCalls.length, 0)
+})
 
 // --- caching ---
 
-test("a repeated postal code lookup is served from cache without fetching or a token", async () => {
-  const { client, fetchCalls, tokenCalls } = setup();
+test('a repeated postal code lookup is served from cache without fetching or a token', async () => {
+  const { client, fetchCalls, tokenCalls } = setup()
 
-  const first = await client.searchAddress({ searchVal: "018956" });
-  const second = await client.searchAddress({ searchVal: "018956" });
+  const first = await client.searchAddress({ searchVal: '018956' })
+  const second = await client.searchAddress({ searchVal: '018956' })
 
-  assert.equal(first, POSTAL_PAYLOAD);
-  assert.equal(second, POSTAL_PAYLOAD);
-  assert.equal(fetchCalls.length, 1);
-  assert.equal(tokenCalls(), 1);
-});
+  assert.equal(first, POSTAL_PAYLOAD)
+  assert.equal(second, POSTAL_PAYLOAD)
+  assert.equal(fetchCalls.length, 1)
+  assert.equal(tokenCalls(), 1)
+})
 
-test("a postal code with surrounding whitespace shares the cache entry", async () => {
-  const { client, fetchCalls } = setup();
+test('a postal code with surrounding whitespace shares the cache entry', async () => {
+  const { client, fetchCalls } = setup()
 
-  await client.searchAddress({ searchVal: "018956" });
-  await client.searchAddress({ searchVal: " 018956 " });
+  await client.searchAddress({ searchVal: '018956' })
+  await client.searchAddress({ searchVal: ' 018956 ' })
 
-  assert.equal(fetchCalls.length, 1);
-});
+  assert.equal(fetchCalls.length, 1)
+})
 
-test("a pre-populated cache entry is returned without fetching", async () => {
-  const { client, cache, fetchCalls } = setup();
-  await cache.set(JSON.stringify(["postal", "018956", null, null, null]), "from-cache");
+test('a pre-populated cache entry is returned without fetching', async () => {
+  const { client, cache, fetchCalls } = setup()
+  await cache.set(JSON.stringify(['postal', '018956', null, null, null]), 'from-cache')
 
-  assert.equal(await client.searchAddress({ searchVal: "018956" }), "from-cache");
-  assert.equal(fetchCalls.length, 0);
-});
+  assert.equal(await client.searchAddress({ searchVal: '018956' }), 'from-cache')
+  assert.equal(fetchCalls.length, 0)
+})
 
-test("non-postal searches are never cached", async () => {
-  for (const searchVal of ["Raffles Place", "01895", "0189567", "01895a"]) {
-    const { client, fetchCalls } = setup();
-    await client.searchAddress({ searchVal });
-    await client.searchAddress({ searchVal });
-    assert.equal(fetchCalls.length, 2, searchVal);
+test('non-postal searches are never cached', async () => {
+  for (const searchVal of ['Raffles Place', '01895', '0189567', '01895a']) {
+    const { client, fetchCalls } = setup()
+    await client.searchAddress({ searchVal })
+    await client.searchAddress({ searchVal })
+    assert.equal(fetchCalls.length, 2, searchVal)
   }
-});
+})
 
-test("empty postal code results are not cached", async () => {
-  const { client, fetchCalls } = setup(() => mcpResponse(EMPTY_PAYLOAD));
+test('empty postal code results are not cached', async () => {
+  const { client, fetchCalls } = setup(() => mcpResponse(EMPTY_PAYLOAD))
 
-  assert.equal(await client.searchAddress({ searchVal: "999999" }), EMPTY_PAYLOAD);
-  await client.searchAddress({ searchVal: "999999" });
+  assert.equal(await client.searchAddress({ searchVal: '999999' }), EMPTY_PAYLOAD)
+  await client.searchAddress({ searchVal: '999999' })
 
-  assert.equal(fetchCalls.length, 2);
-});
+  assert.equal(fetchCalls.length, 2)
+})
 
-test("unrecognisable postal code payloads are returned but not cached", async () => {
-  for (const text of ["not json", JSON.stringify({ found: 1 }), "null"]) {
-    const { client, fetchCalls } = setup(() => mcpResponse(text));
-    assert.equal(await client.searchAddress({ searchVal: "018956" }), text);
-    await client.searchAddress({ searchVal: "018956" });
-    assert.equal(fetchCalls.length, 2, text);
+test('unrecognisable postal code payloads are returned but not cached', async () => {
+  for (const text of ['not json', JSON.stringify({ found: 1 }), 'null']) {
+    const { client, fetchCalls } = setup(() => mcpResponse(text))
+    assert.equal(await client.searchAddress({ searchVal: '018956' }), text)
+    await client.searchAddress({ searchVal: '018956' })
+    assert.equal(fetchCalls.length, 2, text)
   }
-});
+})
 
-test("error results for a postal code are not cached", async () => {
-  const { client, fetchCalls } = setup(() => mcpResponse(POSTAL_PAYLOAD, { isError: true }));
+test('error results for a postal code are not cached', async () => {
+  const { client, fetchCalls } = setup(() => mcpResponse(POSTAL_PAYLOAD, { isError: true }))
 
-  await client.searchAddress({ searchVal: "018956" });
-  await client.searchAddress({ searchVal: "018956" });
+  await client.searchAddress({ searchVal: '018956' })
+  await client.searchAddress({ searchVal: '018956' })
 
-  assert.equal(fetchCalls.length, 2);
-});
+  assert.equal(fetchCalls.length, 2)
+})
 
-test("a failed postal code lookup is not cached, and the next one fetches again", async () => {
-  let fail = true;
+test('a failed postal code lookup is not cached, and the next one fetches again', async () => {
+  let fail = true
   const { client, fetchCalls } = setup(() =>
-    fail ? new Response("boom", { status: 503, statusText: "Service Unavailable" }) : mcpResponse(POSTAL_PAYLOAD),
-  );
+    fail
+      ? new Response('boom', { status: 503, statusText: 'Service Unavailable' })
+      : mcpResponse(POSTAL_PAYLOAD),
+  )
 
-  await assert.rejects(client.searchAddress({ searchVal: "018956" }));
-  fail = false;
-  assert.equal(await client.searchAddress({ searchVal: "018956" }), POSTAL_PAYLOAD);
-  assert.equal(fetchCalls.length, 2);
-});
+  await assert.rejects(client.searchAddress({ searchVal: '018956' }))
+  fail = false
+  assert.equal(await client.searchAddress({ searchVal: '018956' }), POSTAL_PAYLOAD)
+  assert.equal(fetchCalls.length, 2)
+})
 
-test("still returns the payload when the cache rejects writes", async (t) => {
-  t.mock.method(console, "warn", () => {});
+test('still returns the payload when the cache rejects writes', async (t) => {
+  t.mock.method(console, 'warn', () => {})
   const { client } = setup(undefined, {
     cache: {
       ...createMemoryStore<string>(),
       async set() {
-        throw new Error("KV PUT failed: 429 Too Many Requests");
+        throw new Error('KV PUT failed: 429 Too Many Requests')
       },
     },
-  });
+  })
 
-  assert.equal(await client.searchAddress({ searchVal: "018956" }), POSTAL_PAYLOAD);
-});
+  assert.equal(await client.searchAddress({ searchVal: '018956' }), POSTAL_PAYLOAD)
+})
 
-test("returnGeom, getAddrDetails and pageNum each get their own cache entry", async () => {
-  const { client, fetchCalls } = setup();
+test('returnGeom, getAddrDetails and pageNum each get their own cache entry', async () => {
+  const { client, fetchCalls } = setup()
   const variants = [
-    { searchVal: "018956" },
-    { searchVal: "018956", returnGeom: "Y" as const },
-    { searchVal: "018956", returnGeom: "N" as const },
-    { searchVal: "018956", getAddrDetails: "Y" as const },
-    { searchVal: "018956", pageNum: 2 },
-  ];
+    { searchVal: '018956' },
+    { searchVal: '018956', returnGeom: 'Y' as const },
+    { searchVal: '018956', returnGeom: 'N' as const },
+    { searchVal: '018956', getAddrDetails: 'Y' as const },
+    { searchVal: '018956', pageNum: 2 },
+  ]
 
-  for (const params of variants) await client.searchAddress(params);
-  for (const params of variants) await client.searchAddress(params);
+  for (const params of variants) await client.searchAddress(params)
+  for (const params of variants) await client.searchAddress(params)
 
-  assert.equal(fetchCalls.length, variants.length);
-});
+  assert.equal(fetchCalls.length, variants.length)
+})

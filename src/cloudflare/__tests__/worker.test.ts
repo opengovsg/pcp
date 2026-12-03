@@ -1,109 +1,129 @@
-import { afterEach, test } from "node:test";
-import assert from "node:assert/strict";
-import { DEFAULT_MCP_GATEWAY_URL } from "../../api.ts";
-import worker, { type Env } from "../worker.ts";
-import { fakeKv } from "./helpers/fake-kv.ts";
+import { afterEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { DEFAULT_MCP_GATEWAY_URL } from '../../api.ts'
+import worker, { type Env } from '../worker.ts'
+import { fakeKv } from './helpers/fake-kv.ts'
 
-const REFRESH_URL = "https://www.onemap.gov.sg/api/mcp/auth/v1/token/refresh";
-const ACCESS_URL = "https://www.onemap.gov.sg/api/mcp/auth/v1/token";
-const PAYLOAD = JSON.stringify({ found: 1, totalNumPages: 1, pageNum: 1, results: [{ POSTAL: "018956" }] });
-const FAR_FUTURE_S = String(Math.floor(Date.now() / 1000) + 86400);
+const REFRESH_URL = 'https://www.onemap.gov.sg/api/mcp/auth/v1/token/refresh'
+const ACCESS_URL = 'https://www.onemap.gov.sg/api/mcp/auth/v1/token'
+const PAYLOAD = JSON.stringify({
+  found: 1,
+  totalNumPages: 1,
+  pageNum: 1,
+  results: [{ POSTAL: '018956' }],
+})
+const FAR_FUTURE_S = String(Math.floor(Date.now() / 1000) + 86400)
 
-const originalFetch = globalThis.fetch;
+const originalFetch = globalThis.fetch
 afterEach(() => {
-  globalThis.fetch = originalFetch;
-});
+  globalThis.fetch = originalFetch
+})
 
 /** Routes the Worker's outbound fetches to fake OneMap token and gateway endpoints. */
 function fakeOneMap() {
-  const calls: { url: string; init?: RequestInit }[] = [];
+  const calls: { url: string; init?: RequestInit }[] = []
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = String(input);
-    calls.push({ url, init });
-    if (url === REFRESH_URL) return Response.json({ refresh_token: "r1", expiry_timestamp: FAR_FUTURE_S });
-    if (url === ACCESS_URL) return Response.json({ access_token: "a1", expiry_timestamp: FAR_FUTURE_S });
-    return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: PAYLOAD }] } });
-  }) as typeof fetch;
+    const url = String(input)
+    calls.push({ url, init })
+    if (url === REFRESH_URL)
+      return Response.json({ refresh_token: 'r1', expiry_timestamp: FAR_FUTURE_S })
+    if (url === ACCESS_URL)
+      return Response.json({ access_token: 'a1', expiry_timestamp: FAR_FUTURE_S })
+    return Response.json({
+      jsonrpc: '2.0',
+      id: 1,
+      result: { content: [{ type: 'text', text: PAYLOAD }] },
+    })
+  }) as typeof fetch
   return {
     calls,
     count: (url: string) => calls.filter((c) => c.url === url).length,
-  };
+  }
 }
 
 function env(overrides: Partial<Env> = {}): Env {
-  return { ONEMAP_KV: fakeKv(), ONEMAP_EMAIL: "me@example.com", ONEMAP_PASSWORD: "hunter2", ...overrides };
+  return {
+    ONEMAP_KV: fakeKv(),
+    ONEMAP_EMAIL: 'me@example.com',
+    ONEMAP_PASSWORD: 'hunter2',
+    ...overrides,
+  }
 }
 
-const search = (e: Env, query = "searchVal=018956") =>
-  worker.fetch(new Request(`https://pcp.example.workers.dev/search?${query}`), e);
+const search = (e: Env, query = 'searchVal=018956') =>
+  worker.fetch(new Request(`https://pcp.example.workers.dev/search?${query}`), e)
 
-test("serves a search end to end, keeping tokens and the cache in KV", async () => {
-  const api = fakeOneMap();
-  const e = env();
-  const kv = e.ONEMAP_KV as ReturnType<typeof fakeKv>;
+test('serves a search end to end, keeping tokens and the cache in KV', async () => {
+  const api = fakeOneMap()
+  const e = env()
+  const kv = e.ONEMAP_KV as ReturnType<typeof fakeKv>
 
-  const res = await search(e);
+  const res = await search(e)
 
-  assert.equal(res.status, 200);
-  assert.equal(await res.text(), PAYLOAD);
-  assert.deepEqual(JSON.parse(api.calls[0].init?.body as string), { email: "me@example.com", password: "hunter2" });
-  assert.equal(api.count(DEFAULT_MCP_GATEWAY_URL), 1);
-  assert.deepEqual(
-    [...kv.raw.keys()].sort(),
-    ["cache:" + JSON.stringify(["postal", "018956", "Y", "N", 1]), "token:access", "token:refresh"],
-  );
-});
+  assert.equal(res.status, 200)
+  assert.equal(await res.text(), PAYLOAD)
+  assert.deepEqual(JSON.parse(api.calls[0].init?.body as string), {
+    email: 'me@example.com',
+    password: 'hunter2',
+  })
+  assert.equal(api.count(DEFAULT_MCP_GATEWAY_URL), 1)
+  assert.deepEqual([...kv.raw.keys()].toSorted(), [
+    'cache:' + JSON.stringify(['postal', '018956', 'Y', 'N', 1]),
+    'token:access',
+    'token:refresh',
+  ])
+})
 
-test("a repeated postal code lookup is served from KV without calling OneMap", async () => {
-  const api = fakeOneMap();
-  const e = env();
+test('a repeated postal code lookup is served from KV without calling OneMap', async () => {
+  const api = fakeOneMap()
+  const e = env()
 
-  await search(e);
-  const callsAfterFirst = api.calls.length;
-  const res = await search(e);
+  await search(e)
+  const callsAfterFirst = api.calls.length
+  const res = await search(e)
 
-  assert.equal(await res.text(), PAYLOAD);
-  assert.equal(api.calls.length, callsAfterFirst);
-});
+  assert.equal(await res.text(), PAYLOAD)
+  assert.equal(api.calls.length, callsAfterFirst)
+})
 
-test("another isolate sharing the KV namespace reuses its tokens and cache", async () => {
-  const api = fakeOneMap();
-  const kv = fakeKv();
+test('another isolate sharing the KV namespace reuses its tokens and cache', async () => {
+  const api = fakeOneMap()
+  const kv = fakeKv()
 
-  await search(env({ ONEMAP_KV: kv }), "searchVal=Raffles");
-  await search(env({ ONEMAP_KV: kv }), "searchVal=Raffles");
+  await search(env({ ONEMAP_KV: kv }), 'searchVal=Raffles')
+  await search(env({ ONEMAP_KV: kv }), 'searchVal=Raffles')
 
-  assert.equal(api.count(REFRESH_URL), 1);
-  assert.equal(api.count(ACCESS_URL), 1);
-  assert.equal(api.count(DEFAULT_MCP_GATEWAY_URL), 2);
-});
+  assert.equal(api.count(REFRESH_URL), 1)
+  assert.equal(api.count(ACCESS_URL), 1)
+  assert.equal(api.count(DEFAULT_MCP_GATEWAY_URL), 2)
+})
 
-test("uses MCP_GATEWAY_URL when set, and the default when empty", async () => {
-  const api = fakeOneMap();
+test('uses MCP_GATEWAY_URL when set, and the default when empty', async () => {
+  const api = fakeOneMap()
 
-  await search(env({ MCP_GATEWAY_URL: "https://gateway.test/mcp" }));
-  await search(env({ MCP_GATEWAY_URL: "" }));
+  await search(env({ MCP_GATEWAY_URL: 'https://gateway.test/mcp' }))
+  await search(env({ MCP_GATEWAY_URL: '' }))
 
-  assert.equal(api.count("https://gateway.test/mcp"), 1);
-  assert.equal(api.count(DEFAULT_MCP_GATEWAY_URL), 1);
-});
+  assert.equal(api.count('https://gateway.test/mcp'), 1)
+  assert.equal(api.count(DEFAULT_MCP_GATEWAY_URL), 1)
+})
 
-test("still answers when KV rejects writes", async (t) => {
-  t.mock.method(console, "warn", () => {});
-  fakeOneMap();
-  const kv = fakeKv();
+test('still answers when KV rejects writes', async (t) => {
+  t.mock.method(console, 'warn', () => {})
+  fakeOneMap()
+  const kv = fakeKv()
   kv.put = async () => {
-    throw new Error("KV PUT failed: 429 Too Many Requests");
-  };
+    throw new Error('KV PUT failed: 429 Too Many Requests')
+  }
 
-  const res = await search(env({ ONEMAP_KV: kv }));
+  const res = await search(env({ ONEMAP_KV: kv }))
 
-  assert.equal(res.status, 200);
-  assert.equal(await res.text(), PAYLOAD);
-});
+  assert.equal(res.status, 200)
+  assert.equal(await res.text(), PAYLOAD)
+})
 
-test("routes unknown paths to a 404", async () => {
-  fakeOneMap();
-  const res = await worker.fetch(new Request("https://pcp.example.workers.dev/nope"), env());
-  assert.equal(res.status, 404);
-});
+test('routes unknown paths to a 404', async () => {
+  fakeOneMap()
+  const res = await worker.fetch(new Request('https://pcp.example.workers.dev/nope'), env())
+  assert.equal(res.status, 404)
+})

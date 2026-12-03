@@ -1,42 +1,43 @@
-import { setBestEffort, type Store } from "./store.ts";
+import { setBestEffort, type Store } from './store.ts'
 
-export const DEFAULT_MCP_GATEWAY_URL = "https://public-onemap-gateway-hoaiixjtvz.gateway.bedrock-agentcore.ap-southeast-1.amazonaws.com/mcp";
+export const DEFAULT_MCP_GATEWAY_URL =
+  'https://public-onemap-gateway-hoaiixjtvz.gateway.bedrock-agentcore.ap-southeast-1.amazonaws.com/mcp'
 
-const POSTAL_CODE = /^\d{6}$/;
+const POSTAL_CODE = /^\d{6}$/
 
 export interface SearchParams {
-  searchVal: string;
-  returnGeom?: "Y" | "N";
-  getAddrDetails?: "Y" | "N";
-  pageNum?: number;
+  searchVal: string
+  returnGeom?: 'Y' | 'N'
+  getAddrDetails?: 'Y' | 'N'
+  pageNum?: number
 }
 
 export interface OneMapClientDeps {
-  getAccessToken: () => Promise<string>;
+  getAccessToken: () => Promise<string>
   /** Holds JSON payloads of postal code lookups, which never change. */
-  cache: Store<string>;
-  gatewayUrl?: string;
-  fetch?: typeof fetch;
+  cache: Store<string>
+  gatewayUrl?: string
+  fetch?: typeof fetch
 }
 
 export interface OneMapClient {
   /** Returns the JSON text payload, or undefined when there is no usable result. */
-  searchAddress(params: SearchParams): Promise<string | undefined>;
+  searchAddress(params: SearchParams): Promise<string | undefined>
 }
 
 /** Only postal code lookups are cached; returns undefined for anything else. */
 function cacheKeyFor(params: SearchParams): string | undefined {
-  const searchVal = params.searchVal.trim();
+  const searchVal = params.searchVal.trim()
   if (!POSTAL_CODE.test(searchVal)) {
-    return undefined;
+    return undefined
   }
   return JSON.stringify([
-    "postal",
+    'postal',
     searchVal,
     params.returnGeom ?? null,
     params.getAddrDetails ?? null,
     params.pageNum ?? null,
-  ]);
+  ])
 }
 
 /**
@@ -45,10 +46,10 @@ function cacheKeyFor(params: SearchParams): string | undefined {
  */
 function hasResults(payload: string): boolean {
   try {
-    const parsed = JSON.parse(payload);
-    return Array.isArray(parsed?.results) && parsed.results.length > 0;
+    const parsed = JSON.parse(payload)
+    return Array.isArray(parsed?.results) && parsed.results.length > 0
   } catch {
-    return false;
+    return false
   }
 }
 
@@ -60,15 +61,15 @@ export function createOneMapClient({
   // invocation" when fetch is called detached from its global.
   fetch = (...args) => globalThis.fetch(...args),
 }: OneMapClientDeps): OneMapClient {
-  let requestId = 0;
+  let requestId = 0
 
   async function callMcpTool(params: SearchParams): Promise<string | undefined> {
-    const accessToken = await getAccessToken();
+    const accessToken = await getAccessToken()
     const body = JSON.stringify({
-      jsonrpc: "2.0",
-      method: "tools/call",
+      jsonrpc: '2.0',
+      method: 'tools/call',
       params: {
-        name: "address___search",
+        name: 'address___search',
         arguments: {
           searchVal: params.searchVal,
           returnGeom: params.returnGeom,
@@ -77,44 +78,44 @@ export function createOneMapClient({
         },
       },
       id: ++requestId,
-    });
+    })
 
     const res = await fetch(gatewayUrl, {
-      method: "POST",
+      method: 'POST',
       headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
         Authorization: `Bearer ${accessToken}`,
       },
       body,
-    });
+    })
 
     if (!res.ok) {
-      throw new Error(`MCP endpoint error: ${res.status} ${res.statusText}`);
+      throw new Error(`MCP endpoint error: ${res.status} ${res.statusText}`)
     }
 
-    const result = await res.json();
+    const result = await res.json()
     if (result?.result && !result.result.isError && result.result.content?.at(0)?.text) {
-      return result.result.content.at(0).text as string;
+      return result.result.content.at(0).text as string
     }
-    return undefined;
+    return undefined
   }
 
   async function searchAddress(params: SearchParams): Promise<string | undefined> {
-    const key = cacheKeyFor(params);
+    const key = cacheKeyFor(params)
     if (key !== undefined) {
-      const cached = await cache.get(key);
+      const cached = await cache.get(key)
       if (cached !== undefined) {
-        return cached;
+        return cached
       }
     }
 
-    const payload = await callMcpTool(params);
+    const payload = await callMcpTool(params)
     if (key !== undefined && payload !== undefined && hasResults(payload)) {
-      await setBestEffort(cache, key, payload);
+      await setBestEffort(cache, key, payload)
     }
-    return payload;
+    return payload
   }
 
-  return { searchAddress };
+  return { searchAddress }
 }

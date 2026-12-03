@@ -5,9 +5,9 @@
  * remote store (e.g. Workers KV, DynamoDB, Redis) can serialise them.
  */
 export interface Store<V> {
-  get(key: string): Promise<V | undefined>;
-  set(key: string, value: V): Promise<void>;
-  delete(key: string): Promise<void>;
+  get(key: string): Promise<V | undefined>
+  set(key: string, value: V): Promise<void>
+  delete(key: string): Promise<void>
 }
 
 /**
@@ -17,24 +17,24 @@ export interface Store<V> {
  */
 export async function setBestEffort<V>(store: Store<V>, key: string, value: V): Promise<void> {
   try {
-    await store.set(key, value);
+    await store.set(key, value)
   } catch (err) {
-    console.warn(`Store write failed for key "${key}":`, err);
+    console.warn(`Store write failed for key "${key}":`, err)
   }
 }
 
 /** An in-process store backed by a Map. State is local to this instance. */
 export function createMemoryStore<V>(): Store<V> {
-  const entries = new Map<string, V>();
+  const entries = new Map<string, V>()
   return {
     async get(key) {
-      return entries.get(key);
+      return entries.get(key)
     },
     async set(key, value) {
-      entries.set(key, value);
+      entries.set(key, value)
     },
     async delete(key) {
-      entries.delete(key);
+      entries.delete(key)
     },
-  };
+  }
 }
