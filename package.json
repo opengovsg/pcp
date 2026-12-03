@@ -1,7 +1,7 @@
 {
   "name": "pcp",
   "version": "1.0.0",
-  "description": "",
+  "description": "A proxy for OneMap postal code lookups (and other search queries)",
   "keywords": [],
   "license": "MIT",
   "author": "",
@@ -25,5 +25,18 @@
     "oxlint": "^1.95.0",
     "typescript": "^7.0.2",
     "wrangler": "^4.169.1"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ONEMAP_EMAIL": {
+        "description": "The email address of your OneMap API account."
+      },
+      "ONEMAP_PASSWORD": {
+        "description": "The password of your OneMap API account."
+      },
+      "ONEMAP_KV": {
+        "description": "Stores OneMap tokens and cached postal code lookups. Created for you."
+      }
+    }
   }
 }
