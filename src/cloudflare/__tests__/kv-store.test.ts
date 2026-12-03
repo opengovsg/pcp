@@ -49,6 +49,19 @@ test('prefix namespaces keys so stores sharing one namespace stay apart', async 
   assert.equal(await cache.get('k'), 'c')
 })
 
+test('a TTL is passed to KV as expirationTtl', async () => {
+  const kv = fakeKv()
+  await createKvStore<string>(kv, 'cache:').set('k', 'v', { ttlSeconds: 31_536_000 })
+  assert.deepEqual(kv.putOptions.get('cache:k'), { expirationTtl: 31_536_000 })
+})
+
+test('without a TTL, no put options are sent', async () => {
+  const kv = fakeKv()
+  await createKvStore<string>(kv).set('k', 'v')
+  assert.equal(kv.putOptions.get('k'), undefined)
+  assert.equal(kv.raw.get('k'), '"v"')
+})
+
 test('KV errors propagate to the caller', async () => {
   const kv = fakeKv()
   kv.put = async () => {

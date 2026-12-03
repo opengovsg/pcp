@@ -1,6 +1,6 @@
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_MCP_GATEWAY_URL } from '../../api.ts'
+import { DEFAULT_MCP_GATEWAY_URL, DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS } from '../../api.ts'
 import worker, { type Env } from '../worker.ts'
 import { fakeKv } from './helpers/fake-kv.ts'
 
@@ -72,6 +72,21 @@ test('serves a search end to end, keeping tokens and the cache in KV', async () 
     'token:access',
     'token:refresh',
   ])
+})
+
+test('cached lookups expire from KV after a year, while tokens are written without a TTL', async () => {
+  fakeOneMap()
+  const e = env()
+  const kv = e.ONEMAP_KV as ReturnType<typeof fakeKv>
+
+  await search(e)
+
+  const cacheKey = 'cache:' + JSON.stringify(['postal', '018956', 'Y', 'N', 1])
+  assert.deepEqual(kv.putOptions.get(cacheKey), {
+    expirationTtl: DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS,
+  })
+  assert.equal(kv.putOptions.get('token:access'), undefined)
+  assert.equal(kv.putOptions.get('token:refresh'), undefined)
 })
 
 test('a repeated postal code lookup is served from KV without calling OneMap', async () => {

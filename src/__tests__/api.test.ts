@@ -1,7 +1,12 @@
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createOneMapClient, DEFAULT_MCP_GATEWAY_URL, type OneMapClientDeps } from '../api.ts'
-import { createMemoryStore } from '../store.ts'
+import {
+  createOneMapClient,
+  DEFAULT_MCP_GATEWAY_URL,
+  DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS,
+  type OneMapClientDeps,
+} from '../api.ts'
+import { createMemoryStore, type SetOptions, type Store } from '../store.ts'
 
 interface FetchCall {
   url: string
@@ -289,6 +294,64 @@ test('still returns the payload when the cache rejects writes', async (t) => {
   })
 
   assert.equal(await client.searchAddress({ searchVal: '018956' }), POSTAL_PAYLOAD)
+})
+
+/** A memory store that also records the options of every write. */
+function recordingCache() {
+  const writes: { key: string; options?: SetOptions }[] = []
+  const inner = createMemoryStore<string>()
+  const cache: Store<string> = {
+    ...inner,
+    async set(key, value, options) {
+      writes.push({ key, options })
+      await inner.set(key, value, options)
+    },
+  }
+  return { cache, writes }
+}
+
+test('the default postal code cache TTL is one year', () => {
+  assert.equal(DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS, 365 * 24 * 60 * 60)
+})
+
+test('postal code lookups are cached with the default one-year TTL', async () => {
+  const { cache, writes } = recordingCache()
+  const { client } = setup(undefined, { cache })
+
+  await client.searchAddress({ searchVal: '018956' })
+
+  assert.deepEqual(
+    writes.map((w) => w.options),
+    [{ ttlSeconds: DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS }],
+  )
+})
+
+test('a custom cacheTtlSeconds is used instead of the default', async () => {
+  const { cache, writes } = recordingCache()
+  const { client } = setup(undefined, { cache, cacheTtlSeconds: 3600 })
+
+  await client.searchAddress({ searchVal: '018956' })
+
+  assert.deepEqual(
+    writes.map((w) => w.options),
+    [{ ttlSeconds: 3600 }],
+  )
+})
+
+test('a cached postal code is fetched again once its TTL has passed', async () => {
+  let now = 1_700_000_000_000
+  const cache = createMemoryStore<string>({ now: () => now })
+  const { client, fetchCalls } = setup(undefined, { cache })
+  const year = DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS * 1000
+
+  await client.searchAddress({ searchVal: '018956' })
+  now += year - 1
+  await client.searchAddress({ searchVal: '018956' })
+  assert.equal(fetchCalls.length, 1)
+
+  now += 1
+  await client.searchAddress({ searchVal: '018956' })
+  assert.equal(fetchCalls.length, 2)
 })
 
 test('returnGeom, getAddrDetails and pageNum each get their own cache entry', async () => {

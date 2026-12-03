@@ -3,6 +3,12 @@ import { setBestEffort, type Store } from './store.ts'
 export const DEFAULT_MCP_GATEWAY_URL =
   'https://public-onemap-gateway-hoaiixjtvz.gateway.bedrock-agentcore.ap-southeast-1.amazonaws.com/mcp'
 
+/**
+ * Postal codes rarely change what they point to, but can: for example, when a
+ * public housing estate is redeveloped. A year bounds how stale a result can get.
+ */
+export const DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS = 365 * 24 * 60 * 60
+
 const POSTAL_CODE = /^\d{6}$/
 
 export interface SearchParams {
@@ -14,8 +20,10 @@ export interface SearchParams {
 
 export interface OneMapClientDeps {
   getAccessToken: () => Promise<string>
-  /** Holds JSON payloads of postal code lookups, which never change. */
+  /** Holds JSON payloads of postal code lookups. */
   cache: Store<string>
+  /** How long a cached postal code lookup is kept. Defaults to one year. */
+  cacheTtlSeconds?: number
   gatewayUrl?: string
   fetch?: typeof fetch
 }
@@ -56,6 +64,7 @@ function hasResults(payload: string): boolean {
 export function createOneMapClient({
   getAccessToken,
   cache,
+  cacheTtlSeconds = DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS,
   gatewayUrl = DEFAULT_MCP_GATEWAY_URL,
   // Wrapped rather than referenced directly: Workers throws "Illegal
   // invocation" when fetch is called detached from its global.
@@ -112,7 +121,7 @@ export function createOneMapClient({
 
     const payload = await callMcpTool(params)
     if (key !== undefined && payload !== undefined && hasResults(payload)) {
-      await setBestEffort(cache, key, payload)
+      await setBestEffort(cache, key, payload, { ttlSeconds: cacheTtlSeconds })
     }
     return payload
   }
