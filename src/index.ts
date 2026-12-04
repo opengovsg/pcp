@@ -23,7 +23,7 @@ const oneMap = createOneMapClient({
 })
 
 // The origin in absolute links (JSON-FG paging). Never taken from the request.
-const origin = new URL(process.env.PUBLIC_URL || `http://localhost:${PORT}`).origin
+const origin = process.env.PUBLIC_URL || `http://localhost:${PORT}`
 
 const server = http.createServer(
   createRequestListener((request) => handleRequest(request, oneMap), origin),
