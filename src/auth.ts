@@ -2,6 +2,9 @@ import { setBestEffort, type Store } from './store.ts'
 
 const MCP_AUTH_BASE = 'https://www.onemap.gov.sg/api/mcp'
 const RENEW_MARGIN_MS = 60_000
+/** Total tries per token request, counting the first. */
+const MAX_ATTEMPTS = 3
+const BACKOFF_BASE_MS = 200
 
 /** A token as issued by OneMap. */
 interface IssuedToken {
@@ -20,6 +23,19 @@ export interface TokenProviderDeps {
   credentials: { email?: string; password?: string }
   fetch?: typeof fetch
   now?: () => number
+  /** Waits between retries. Injectable so tests need not wait. */
+  sleep?: (ms: number) => Promise<void>
+  /** Returns a number in [0, 1), for backoff jitter. */
+  random?: () => number
+}
+
+/**
+ * OneMap's token endpoints throttle under load, and the refresh endpoint does
+ * so as a 500 "Incorrect username or password" even for valid credentials.
+ * So 5xx and 429 are worth retrying; any other error is not.
+ */
+function isRetryable(status: number): boolean {
+  return status >= 500 || status === 429
 }
 
 export function createTokenProvider({
@@ -29,7 +45,12 @@ export function createTokenProvider({
   // invocation" when fetch is called detached from its global.
   fetch = (...args) => globalThis.fetch(...args),
   now = Date.now,
-}: TokenProviderDeps): { retrieveAccessToken(): Promise<string> } {
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  random = Math.random,
+}: TokenProviderDeps): {
+  retrieveAccessToken(): Promise<string>
+  renewRefreshToken(): Promise<void>
+} {
   let inFlightRefresh: Promise<string> | undefined
 
   /**
@@ -44,8 +65,24 @@ export function createTokenProvider({
     }
   }
 
+  /**
+   * Retries throttled and failed requests with exponential backoff and full
+   * jitter, so callers that fail together do not retry together. Once attempts
+   * run out the last response is returned for the caller to report.
+   */
+  async function fetchWithRetry(url: string, init: RequestInit): Promise<Response> {
+    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
+      const res = await fetch(url, init)
+      if (!isRetryable(res.status)) {
+        return res
+      }
+      await sleep(random() * BACKOFF_BASE_MS * 2 ** (attempt - 1))
+    }
+    return fetch(url, init)
+  }
+
   async function rotateRefreshToken(): Promise<IssuedToken> {
-    const res = await fetch(`${MCP_AUTH_BASE}/auth/v1/token/refresh`, {
+    const res = await fetchWithRetry(`${MCP_AUTH_BASE}/auth/v1/token/refresh`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -73,7 +110,7 @@ export function createTokenProvider({
   }
 
   async function rotateAccessToken(refreshToken: string): Promise<IssuedToken> {
-    const res = await fetch(`${MCP_AUTH_BASE}/auth/v1/token`, {
+    const res = await fetchWithRetry(`${MCP_AUTH_BASE}/auth/v1/token`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -109,5 +146,18 @@ export function createTokenProvider({
     return inFlightRefresh
   }
 
-  return { retrieveAccessToken }
+  /**
+   * Replaces the stored refresh token with a new one, whether or not it is
+   * still fresh. Meant for a scheduled job on a shared store, so that requests
+   * find a fresh refresh token already stored, instead of every instance
+   * fetching one at the moment the old one runs out. It is the refresh
+   * endpoint that fails under concurrent load. Access tokens are left to
+   * requests, as that endpoint copes with a herd. If this fails, the stored
+   * token is untouched.
+   */
+  async function renewRefreshToken(): Promise<void> {
+    await storeToken('refresh', await rotateRefreshToken())
+  }
+
+  return { retrieveAccessToken, renewRefreshToken }
 }

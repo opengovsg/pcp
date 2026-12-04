@@ -207,6 +207,42 @@ To deploy from your own checkout instead:
    The first deploy creates the KV namespace and writes its id into
    `wrangler.jsonc`. Commit that change so later deploys reuse the namespace.
 
+### Token renewal
+
+A Cron Trigger (`triggers.crons` in `wrangler.jsonc`) renews the OneMap refresh
+token in KV every Monday at 03:00 Singapore time (Sunday 19:00 UTC). The token lasts 30 days, so a failed run
+leaves several more tries before it expires, and a failure shows up in the
+Cloudflare dashboard. Requests then find a fresh refresh token already stored.
+
+The access token, which lasts a day, is not renewed by the cron. Requests renew
+it, using the stored refresh token. That is safe even when many isolates do so
+at once: the access endpoint took 60 requests per second and a burst of 50
+without errors when tested. The refresh endpoint is the fragile one. From about
+2.5 requests per second it answered some requests with a 500
+`Incorrect username or password`, despite valid credentials. That endpoint is
+the one to keep requests away from.
+
+Until the first run (up to a week after the first deploy), the first requests
+fetch the refresh token themselves. To avoid that, trigger the schedule once by hand from
+the dashboard, or locally with `npx wrangler dev --test-scheduled` and
+`curl 'http://localhost:8787/__scheduled'`.
+
+If the refresh token is missing anyway, for example because KV lost it, requests
+fetch a new one, and are exposed to a herd until the next Monday run. Token
+calls that fail with a 5xx or 429 are retried up to twice more, with
+exponential backoff and jitter, which softens that.
+
+**Why not a Durable Object?** A Durable Object could serialise token renewal
+through one global instance, which is the only fully consistent fix. We chose
+not to use one: every token read would then travel to that one location, trading
+latency on every cold path for a problem that, with the cron, can only occur
+when KV has lost the refresh token. We also do not cache tokens in module-level
+variables beyond the existing per-isolate sharing of one in-flight renewal,
+because how long isolates (and their equivalents on other platforms, such as
+AWS Lambda) keep global state is not something to depend on. If a spike
+during an unplanned token loss turns out to be a real problem, a Durable Object
+is the upgrade to make.
+
 To run the Worker locally, copy `.dev.vars.example` to `.dev.vars`, fill in the
 credentials and an encryption key, and run `npm run dev:worker`.
 

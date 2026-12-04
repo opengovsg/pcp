@@ -22,12 +22,18 @@ function fakeOneMap(opts: { refreshTtlMs?: number; accessTtlMs?: number } = {}) 
   let refreshCount = 0
   let accessCount = 0
   const calls: Call[] = []
+  /** Fail every call to an endpoint. */
   const failures: Partial<Record<'refresh' | 'access', Response>> = {}
+  /** Fail the next calls to an endpoint, one response per call, then recover. */
+  const queued: Record<'refresh' | 'access', Response[]> = { refresh: [], access: [] }
+  /** Backoff delays requested by the token provider. */
+  const sleeps: number[] = []
 
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     calls.push({ url, body: JSON.parse(init?.body as string) })
     if (url === REFRESH_URL) {
+      if (queued.refresh.length) return queued.refresh.shift()!
       if (failures.refresh) return failures.refresh
       refreshCount += 1
       return Response.json({
@@ -36,6 +42,7 @@ function fakeOneMap(opts: { refreshTtlMs?: number; accessTtlMs?: number } = {}) 
       })
     }
     if (url === ACCESS_URL) {
+      if (queued.access.length) return queued.access.shift()!
       if (failures.access) return failures.access
       accessCount += 1
       return Response.json({
@@ -50,6 +57,8 @@ function fakeOneMap(opts: { refreshTtlMs?: number; accessTtlMs?: number } = {}) 
     fetch,
     calls,
     failures,
+    queued,
+    sleeps,
     now: () => clock,
     advance(ms: number) {
       clock += ms
@@ -65,14 +74,21 @@ function storeFor(api: ReturnType<typeof fakeOneMap>): Store<string> {
   return createMemoryStore<string>({ now: api.now })
 }
 
+/** Backoff is recorded, not waited for, and jitter is fixed at half of the maximum delay. */
 function provider(api: ReturnType<typeof fakeOneMap>, store: Store<string> = storeFor(api)) {
   return createTokenProvider({
     store,
     credentials: { email: 'me@example.com', password: 'hunter2' },
     fetch: api.fetch,
     now: api.now,
+    sleep: async (ms) => {
+      api.sleeps.push(ms)
+    },
+    random: () => 0.5,
   })
 }
+
+const serverError = () => new Response('no', { status: 500, statusText: 'Internal Server Error' })
 
 const originalFetch = globalThis.fetch
 afterEach(() => {
@@ -219,8 +235,100 @@ test('still returns a token when the store rejects writes', async (t) => {
   assert.equal(await provider(api, store).retrieveAccessToken(), 'access-1')
 })
 
-test('defaults to globalThis.fetch and Date.now when not injected', async () => {
+test('retries a 5xx from the refresh endpoint with jittered exponential backoff', async () => {
+  const api = fakeOneMap()
+  // OneMap answers 500 "Incorrect username or password" under load, even for valid credentials.
+  api.queued.refresh.push(serverError(), serverError())
+
+  const token = await provider(api).retrieveAccessToken()
+
+  assert.equal(token, 'access-1')
+  assert.equal(api.callsTo(REFRESH_URL).length, 3)
+  // Full jitter: random() * (200ms * 2^retry), here with random() = 0.5.
+  assert.deepEqual(api.sleeps, [100, 200])
+})
+
+test('retries a 429 from the access endpoint', async () => {
+  const api = fakeOneMap()
+  api.queued.access.push(
+    new Response('slow down', { status: 429, statusText: 'Too Many Requests' }),
+  )
+
+  const token = await provider(api).retrieveAccessToken()
+
+  assert.equal(token, 'access-1')
+  assert.equal(api.callsTo(ACCESS_URL).length, 2)
+  assert.deepEqual(api.sleeps, [100])
+})
+
+test('gives up after three attempts, with the last error', async () => {
+  const api = fakeOneMap()
+  api.failures.refresh = serverError()
+
+  await assert.rejects(provider(api).retrieveAccessToken(), {
+    message: 'Refresh token endpoint error: 500 Internal Server Error',
+  })
+
+  assert.equal(api.callsTo(REFRESH_URL).length, 3)
+  assert.equal(api.sleeps.length, 2)
+})
+
+test('does not retry other client errors', async () => {
+  const api = fakeOneMap()
+  api.failures.refresh = new Response('no', { status: 401, statusText: 'Unauthorized' })
+
+  await assert.rejects(provider(api).retrieveAccessToken(), /401 Unauthorized/)
+
+  assert.equal(api.callsTo(REFRESH_URL).length, 1)
+  assert.deepEqual(api.sleeps, [])
+})
+
+test('renewRefreshToken replaces the stored refresh token, even though it is still fresh', async () => {
+  const api = fakeOneMap()
+  const store = storeFor(api)
+  await provider(api, store).retrieveAccessToken()
+
+  await provider(api, store).renewRefreshToken()
+
+  assert.equal(await store.get('refresh'), 'refresh-2')
+  assert.equal(api.callsTo(REFRESH_URL).length, 2)
+})
+
+test('renewRefreshToken leaves the access token alone, and later access tokens use the new refresh token', async () => {
+  const api = fakeOneMap()
+  const store = storeFor(api)
+  await provider(api, store).retrieveAccessToken()
+  api.calls.length = 0
+
+  await provider(api, store).renewRefreshToken()
+  assert.equal(await store.get('access'), 'access-1')
+  assert.deepEqual(
+    api.calls.map((c) => c.url),
+    [REFRESH_URL],
+  )
+
+  api.advance(3600_000) // the access token expires
+  assert.equal(await provider(api, store).retrieveAccessToken(), 'access-2')
+  assert.equal(api.callsTo(ACCESS_URL).at(-1)?.body.refreshToken, 'refresh-2')
+})
+
+test('renewRefreshToken errors propagate and leave the stored tokens as they were', async () => {
+  const api = fakeOneMap()
+  const store = storeFor(api)
+  await provider(api, store).retrieveAccessToken()
+  api.failures.refresh = new Response('no', { status: 401, statusText: 'Unauthorized' })
+
+  await assert.rejects(provider(api, store).renewRefreshToken(), {
+    message: 'Refresh token endpoint error: 401 Unauthorized',
+  })
+
+  assert.equal(await store.get('access'), 'access-1')
+  assert.equal(await store.get('refresh'), 'refresh-1')
+})
+
+test('defaults to globalThis.fetch, Date.now, setTimeout and Math.random when not injected', async () => {
   const api = fakeOneMap({ refreshTtlMs: 1e13, accessTtlMs: 1e13 })
+  api.queued.refresh.push(serverError()) // forces one real, jittered backoff of under 200ms
   globalThis.fetch = api.fetch
 
   const tokens = createTokenProvider({
@@ -231,5 +339,5 @@ test('defaults to globalThis.fetch and Date.now when not injected', async () => 
   const token = await tokens.retrieveAccessToken()
 
   assert.equal(token, 'access-1')
-  assert.equal(api.calls.length, 2)
+  assert.equal(api.calls.length, 3)
 })

@@ -10,6 +10,13 @@
   // Deploy to Cloudflare button), and `wrangler deploy` writes its id back here.
   "kv_namespaces": [{ "binding": "ONEMAP_KV" }],
 
+  // Renews the OneMap refresh token in KV (see `scheduled` in src/cloudflare/worker.ts),
+  // so that requests never have to. The refresh token lasts 30 days, so a weekly
+  // run (Mondays 03:00 Singapore time, Sundays 19:00 UTC) leaves several tries before it expires. The access
+  // token, which lasts a day, is renewed by requests. The day is spelled out because
+  // Cloudflare numbers days of the week from Sunday = 1, unlike standard cron.
+  "triggers": { "crons": ["0 19 * * SUN"] },
+
   // Secrets are not stored here. Set them with:
   //   npx wrangler secret put ONEMAP_EMAIL
   //   npx wrangler secret put ONEMAP_PASSWORD

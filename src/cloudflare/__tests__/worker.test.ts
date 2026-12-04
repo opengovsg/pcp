@@ -201,6 +201,64 @@ test('still answers when KV rejects writes', async (t) => {
   assert.equal(await res.text(), PAYLOAD)
 })
 
+// Cloudflare passes a ScheduledController and an ExecutionContext; the handler uses neither.
+const scheduled = (e: Env) => worker.scheduled({}, e)
+
+test('a scheduled run stores an encrypted refresh token, which a search then uses for its access token', async () => {
+  const api = fakeOneMap()
+  const e = env()
+  const kv = e.ONEMAP_KV as ReturnType<typeof fakeKv>
+
+  await scheduled(e)
+
+  assert.deepEqual([...kv.raw.keys()], ['token:refresh'])
+  assert.ok(!kv.raw.get('token:refresh')?.includes('r1'))
+  assert.equal(api.count(ACCESS_URL), 0)
+  const res = await search(e)
+  assert.equal(res.status, 200)
+  assert.equal(api.count(REFRESH_URL), 1)
+  assert.equal(api.count(ACCESS_URL), 1)
+})
+
+test('a scheduled run replaces a refresh token that is still fresh', async () => {
+  const api = fakeOneMap()
+  const kv = fakeKv()
+  await search(env({ ONEMAP_KV: kv }))
+
+  await scheduled(env({ ONEMAP_KV: kv }))
+
+  assert.equal(api.count(REFRESH_URL), 2)
+  assert.equal(api.count(ACCESS_URL), 1)
+})
+
+test('a scheduled run with a missing TOKEN_ENCRYPTION_KEY fails, without calling OneMap', async (t) => {
+  const error = t.mock.method(console, 'error', () => {})
+  const api = fakeOneMap()
+
+  await assert.rejects(scheduled(env({ TOKEN_ENCRYPTION_KEY: undefined })), {
+    message: 'TOKEN_ENCRYPTION_KEY is not set',
+  })
+
+  assert.equal(api.calls.length, 0)
+  assert.match(
+    String(error.mock.calls.at(-1)?.arguments[0]),
+    /Scheduled refresh token renewal failed/,
+  )
+})
+
+test('a scheduled run fails visibly when OneMap rejects the credentials', async (t) => {
+  const error = t.mock.method(console, 'error', () => {})
+  globalThis.fetch = (async () =>
+    new Response('no', { status: 401, statusText: 'Unauthorized' })) as typeof fetch
+
+  await assert.rejects(scheduled(env()), { message: /401 Unauthorized/ })
+
+  assert.match(
+    String(error.mock.calls.at(-1)?.arguments[0]),
+    /Scheduled refresh token renewal failed/,
+  )
+})
+
 test('routes unknown paths to a 404', async () => {
   fakeOneMap()
   const res = await worker.fetch(new Request('https://pcp.example.workers.dev/nope'), env())
