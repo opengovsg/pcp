@@ -2,23 +2,34 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { createRequestListener } from '../node.ts'
+import { createRequestListener, parsePublicUrl } from '../node.ts'
 import { rawStatus } from './helpers/raw-http.ts'
 
 const ORIGIN = 'http://pcp.test'
 
 let seen: string[] = []
 let handle: (request: Request) => Promise<Response>
+// One server with an origin (PUBLIC_URL set) and one without.
 let server: http.Server
 let port: number
+let noOriginServer: http.Server
+let noOriginPort: number
+
+async function listen(origin: string | undefined): Promise<[http.Server, number]> {
+  const s = http.createServer(createRequestListener((request) => handle(request), origin))
+  await new Promise<void>((resolve) => s.listen(0, '127.0.0.1', resolve))
+  return [s, (s.address() as AddressInfo).port]
+}
 
 before(async () => {
-  server = http.createServer(createRequestListener((request) => handle(request), ORIGIN))
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  port = (server.address() as AddressInfo).port
+  ;[server, port] = await listen(ORIGIN)
+  ;[noOriginServer, noOriginPort] = await listen(undefined)
 })
 
-after(() => server.close())
+after(() => {
+  server.close()
+  noOriginServer.close()
+})
 
 function echo() {
   seen = []
@@ -130,4 +141,64 @@ test('returns a generic 500 when Node rejects a response header', async () => {
   assert.equal(res.status, 500)
   assert.deepEqual(await res.json(), { error: 'Internal server error' })
   await assertStillServing()
+})
+
+// --- Without an origin (PUBLIC_URL unset) ---
+
+test('without an origin, f=jsonfg on /search gets a 422 without calling the handler', async () => {
+  echo()
+  const res = await fetch(`http://127.0.0.1:${noOriginPort}/search?searchVal=1&f=jsonfg`)
+
+  assert.equal(res.status, 422)
+  assert.match((await res.json()).error, /PUBLIC_URL/)
+  assert.deepEqual(seen, [])
+})
+
+test('without an origin, other requests reach the handler as usual', async () => {
+  for (const path of ['/search?searchVal=1', '/search?searchVal=1&f=json', '/other?f=jsonfg']) {
+    echo()
+    const res = await fetch(`http://127.0.0.1:${noOriginPort}${path}`)
+
+    assert.equal(res.status, 200, path)
+    assert.equal(seen.length, 1, path)
+    assert.equal(new URL(seen[0]!).pathname + new URL(seen[0]!).search, path)
+  }
+})
+
+test('without an origin, malformed requests still get a 400', async () => {
+  echo()
+  const status = await rawStatus(noOriginPort, 'GET // HTTP/1.1\r\nHost:')
+
+  assert.equal(status, 400)
+  assert.deepEqual(seen, [])
+})
+
+// --- parsePublicUrl ---
+
+test('parsePublicUrl returns undefined when PUBLIC_URL is unset or empty', () => {
+  assert.equal(parsePublicUrl(undefined), undefined)
+  assert.equal(parsePublicUrl(''), undefined)
+})
+
+test('parsePublicUrl normalises an http(s) origin', () => {
+  assert.equal(parsePublicUrl('https://pcp.example.com'), 'https://pcp.example.com')
+  assert.equal(parsePublicUrl('https://pcp.example.com/'), 'https://pcp.example.com')
+  assert.equal(parsePublicUrl('HTTP://PCP.Example.com:80'), 'http://pcp.example.com')
+  assert.equal(parsePublicUrl('http://localhost:3000'), 'http://localhost:3000')
+})
+
+test('parsePublicUrl rejects anything that is not a bare http(s) origin', () => {
+  for (const value of [
+    'pcp.example.com',
+    'localhost:3000',
+    'not a url',
+    'ftp://pcp.example.com',
+    'https://pcp.example.com/pcp',
+    'https://pcp.example.com?x=1',
+    'https://pcp.example.com/#x',
+    'https://user@pcp.example.com',
+    'https://:secret@pcp.example.com',
+  ]) {
+    assert.throws(() => parsePublicUrl(value), /PUBLIC_URL must be an http\(s\) origin/, value)
+  }
 })

@@ -3,7 +3,7 @@ import http from 'node:http'
 import { createOneMapClient } from './api.ts'
 import { createTokenProvider } from './auth.ts'
 import { handleRequest } from './handler.ts'
-import { createRequestListener } from './node.ts'
+import { createRequestListener, parsePublicUrl } from './node.ts'
 import { createMemoryStore } from './store.ts'
 
 const PORT = Number(process.env.PORT) || 3000
@@ -23,7 +23,8 @@ const oneMap = createOneMapClient({
 })
 
 // The origin in absolute links (JSON-FG paging). Never taken from the request.
-const origin = process.env.PUBLIC_URL || `http://localhost:${PORT}`
+// Throws, so the server does not start, if PUBLIC_URL is set but invalid.
+const origin = parsePublicUrl(process.env.PUBLIC_URL)
 
 const server = http.createServer(
   createRequestListener((request) => handleRequest(request, oneMap), origin),

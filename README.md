@@ -33,6 +33,8 @@ Responses:
 - **400**: `searchVal` is missing.
 - **404**: any path other than `/search`.
 - **400**: `f` is not a supported format.
+- **422**: on Node, `f=jsonfg` when `PUBLIC_URL` is not set. See
+  [Public URL](#public-url).
 - **502**: OneMap or its token endpoints returned an error. The body is
   `{"error": "<message>"}`.
 
@@ -106,7 +108,7 @@ ONEMAP_PASSWORD=...
 # Optional:
 # PORT=3000
 # MCP_GATEWAY_URL=https://...
-# Origin used in JSON-FG links. Defaults to http://localhost:$PORT.
+# Needed for f=jsonfg. See "Public URL" below.
 # PUBLIC_URL=https://pcp.example.com
 ```
 
@@ -119,6 +121,31 @@ curl 'http://localhost:3000/search?searchVal=018956'
 
 On Node, tokens and the cache are held in memory, so they reset when the server
 restarts.
+
+### Public URL
+
+JSON-FG responses (`f=jsonfg`) contain absolute `self`, `prev` and `next`
+links, so the server needs to know the address clients reach it on. The Node
+server takes this from `PUBLIC_URL` only. It never uses the request's `Host`
+header, so a client cannot change the links or break the request with a
+malformed `Host`.
+
+- **`PUBLIC_URL` set:** it must be a bare `http` or `https` origin, such as
+  `https://pcp.example.com` or `http://localhost:3000`. A trailing slash is
+  fine. A path, query, fragment or credentials is not, and neither is a value
+  without a scheme. If the value is invalid, the server refuses to start and
+  says why.
+- **`PUBLIC_URL` not set:** `f=json` (the default) works as usual. A
+  `/search` request with `f=jsonfg` gets a **422** with
+  `{"error": "This server does not have PUBLIC_URL configured, ..."}`, because
+  its links cannot be built.
+
+The Worker does not need `PUBLIC_URL`: Cloudflare supplies the request URL.
+
+The Node server also answers **400** `{"error": "Bad request"}` to a request
+target that is not a path, such as `//host/...`, `http://host/...` or `*`, and
+a generic **500** `{"error": "Internal server error"}` if anything unexpected
+fails.
 
 ## Deploying to Cloudflare Workers
 
