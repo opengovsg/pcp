@@ -3,6 +3,7 @@ import http from 'node:http'
 import { createOneMapClient } from './api.ts'
 import { createTokenProvider } from './auth.ts'
 import { handleRequest } from './handler.ts'
+import { createRequestListener, parsePublicUrl } from './node.ts'
 import { createMemoryStore } from './store.ts'
 
 const PORT = Number(process.env.PORT) || 3000
@@ -21,13 +22,13 @@ const oneMap = createOneMapClient({
   gatewayUrl: process.env.MCP_GATEWAY_URL,
 })
 
-// Adapts node:http to the web-standard handler shared with other runtimes.
-const server = http.createServer(async (req, res) => {
-  const request = new Request(new URL(req.url ?? '/', `http://${req.headers.host}`))
-  const response = await handleRequest(request, oneMap)
-  res.writeHead(response.status, Object.fromEntries(response.headers))
-  res.end(await response.text())
-})
+// The origin in absolute links (JSON-FG paging). Never taken from the request.
+// Throws, so the server does not start, if PUBLIC_URL is set but invalid.
+const origin = parsePublicUrl(process.env.PUBLIC_URL)
+
+const server = http.createServer(
+  createRequestListener((request) => handleRequest(request, oneMap), origin),
+)
 
 server.listen(PORT, () => {
   console.log(`Proxy listening on http://localhost:${PORT}`)
