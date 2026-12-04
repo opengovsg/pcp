@@ -1,5 +1,5 @@
 import { withRetry, type RetryDeps } from './retry.ts'
-import { setBestEffort, type Store } from './store.ts'
+import { setBestEffort, type Store } from '../store.ts'
 
 export const DEFAULT_MCP_GATEWAY_URL =
   'https://public-onemap-gateway-hoaiixjtvz.gateway.bedrock-agentcore.ap-southeast-1.amazonaws.com/mcp'

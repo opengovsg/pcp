@@ -1,7 +1,7 @@
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createTokenProvider } from '../auth.ts'
-import { createMemoryStore, type SetOptions, type Store } from '../store.ts'
+import { createMemoryStore, type SetOptions, type Store } from '../../store.ts'
 import { fakeBackoff, trackedResponse } from './helpers/retry.ts'
 
 const REFRESH_URL = 'https://www.onemap.gov.sg/api/mcp/auth/v1/token/refresh'

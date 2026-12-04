@@ -1,5 +1,5 @@
-import { createOneMapClient, type OneMapClient } from '../api.ts'
-import { createTokenProvider } from '../auth.ts'
+import { createOneMapClient, type OneMapClient } from '../onemap/api.ts'
+import { createTokenProvider } from '../onemap/auth.ts'
 import { createEncryptedStore, decodeEncryptionKey } from '../encrypted-store.ts'
 import { handleRequest } from '../handler/index.ts'
 import { createKvStore, type KvNamespaceLike } from './kv-store.ts'

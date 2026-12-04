@@ -1,7 +1,7 @@
 // proxy.ts
 import http from 'node:http'
-import { createOneMapClient } from './api.ts'
-import { createTokenProvider } from './auth.ts'
+import { createOneMapClient } from './onemap/api.ts'
+import { createTokenProvider } from './onemap/auth.ts'
 import { handleRequest } from './handler/index.ts'
 import { createRequestListener, parsePublicUrl } from './node.ts'
 import { createMemoryStore } from './store.ts'

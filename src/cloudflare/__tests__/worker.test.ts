@@ -1,6 +1,6 @@
 import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULT_MCP_GATEWAY_URL, DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS } from '../../api.ts'
+import { DEFAULT_MCP_GATEWAY_URL, DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS } from '../../onemap/api.ts'
 import worker, { type Env } from '../worker.ts'
 import { fakeKv } from './helpers/fake-kv.ts'
 

@@ -7,7 +7,7 @@ import {
   OneMapRateLimitedError,
   type OneMapClientDeps,
 } from '../api.ts'
-import { createMemoryStore, type SetOptions, type Store } from '../store.ts'
+import { createMemoryStore, type SetOptions, type Store } from '../../store.ts'
 import { fakeBackoff, trackedResponse } from './helpers/retry.ts'
 
 interface FetchCall {

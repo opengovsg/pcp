@@ -1,5 +1,5 @@
 import { withRetry, type RetryDeps } from './retry.ts'
-import { setBestEffort, type Store } from './store.ts'
+import { setBestEffort, type Store } from '../store.ts'
 
 const MCP_AUTH_BASE = 'https://www.onemap.gov.sg/api/mcp'
 const RENEW_MARGIN_MS = 60_000

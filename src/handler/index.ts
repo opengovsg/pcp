@@ -1,4 +1,4 @@
-import { OneMapRateLimitedError, type OneMapClient } from '../api.ts'
+import { OneMapRateLimitedError, type OneMapClient } from '../onemap/api.ts'
 import { JSONFG_PLUS_PROFILE, toJsonFg } from './json-fg.ts'
 
 /**
