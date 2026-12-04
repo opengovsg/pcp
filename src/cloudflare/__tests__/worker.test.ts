@@ -41,11 +41,14 @@ function fakeOneMap() {
   }
 }
 
+const TOKEN_ENCRYPTION_KEY = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8='
+
 function env(overrides: Partial<Env> = {}): Env {
   return {
     ONEMAP_KV: fakeKv(),
     ONEMAP_EMAIL: 'me@example.com',
     ONEMAP_PASSWORD: 'hunter2',
+    TOKEN_ENCRYPTION_KEY,
     ...overrides,
   }
 }
@@ -97,8 +100,57 @@ test('cached lookups expire from KV after a year, and tokens a minute before the
   // The fake tokens expire in about a day; allow a couple of seconds for the clock.
   expectTtl('token:access', 86400 - 63, 86400 - 60)
   expectTtl('token:refresh', 86400 - 63, 86400 - 60)
-  assert.equal(kv.raw.get('token:access'), '"a1"')
-  assert.equal(kv.raw.get('token:refresh'), '"r1"')
+})
+
+test('tokens are encrypted in KV, while the cache stays readable', async () => {
+  fakeOneMap()
+  const e = env()
+  const kv = e.ONEMAP_KV as ReturnType<typeof fakeKv>
+
+  await search(e)
+
+  for (const [key, token] of [
+    ['token:access', 'a1'],
+    ['token:refresh', 'r1'],
+  ]) {
+    const stored = JSON.parse(kv.raw.get(key) as string) as string
+    assert.match(stored, /^[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/, key)
+    assert.ok(!stored.includes(token), key)
+  }
+  assert.equal(
+    kv.raw.get('cache:' + JSON.stringify(['postal', '018956', 'Y', 'N', 1])),
+    JSON.stringify(PAYLOAD),
+  )
+})
+
+test('plaintext tokens left in KV from before encryption are replaced', async (t) => {
+  t.mock.method(console, 'warn', () => {})
+  const api = fakeOneMap()
+  const kv = fakeKv()
+  await kv.put('token:access', '"stale-plaintext"')
+
+  const res = await search(env({ ONEMAP_KV: kv }), 'searchVal=Raffles')
+
+  assert.equal(res.status, 200)
+  assert.equal(api.count(ACCESS_URL), 1)
+  assert.ok(!kv.raw.get('token:access')?.includes('stale-plaintext'))
+})
+
+test('a missing or invalid TOKEN_ENCRYPTION_KEY fails closed, without calling OneMap', async (t) => {
+  const error = t.mock.method(console, 'error', () => {})
+  const api = fakeOneMap()
+
+  for (const [key, reason] of [
+    [undefined, /TOKEN_ENCRYPTION_KEY is not set/],
+    ['', /TOKEN_ENCRYPTION_KEY is not set/],
+    ['c2hvcnQ=', /TOKEN_ENCRYPTION_KEY is invalid: Encryption key must be 32 bytes, got 5/],
+  ] as const) {
+    const res = await search(env({ TOKEN_ENCRYPTION_KEY: key }))
+    assert.equal(res.status, 500)
+    assert.deepEqual(await res.json(), { error: 'Worker is misconfigured' })
+    assert.match(String(error.mock.calls.at(-1)?.arguments[0]), reason)
+  }
+  assert.equal(api.calls.length, 0)
 })
 
 test('a repeated postal code lookup is served from KV without calling OneMap', async () => {

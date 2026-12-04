@@ -123,9 +123,23 @@ restarts.
 On Workers, tokens and the postal code cache live in a Workers KV namespace, so
 they are shared across isolates.
 
+Tokens are encrypted in KV with AES-256-GCM, because anyone with access to the
+namespace can read KV values back, which is not true of Worker secrets. The key
+is the `TOKEN_ENCRYPTION_KEY` secret: 32 random bytes, base64-encoded. To make
+one:
+
+```sh
+openssl rand -base64 32
+```
+
+The Worker fails closed: without a valid key, every request returns 500 and
+OneMap is never called. To rotate the key, set a new one. Tokens encrypted with
+the old key are treated as missing and replaced with new ones. The postal code
+cache is public data, so it is not encrypted.
+
 The quickest way is the **Deploy to Cloudflare** button above. It copies this
 repository into your GitHub account, creates the KV namespace, asks for your
-OneMap credentials, and deploys the Worker.
+OneMap credentials and encryption key, and deploys the Worker.
 
 > [!NOTE]
 > The first build from the button fails. `package-lock.json` points at OGP's
@@ -142,16 +156,17 @@ OneMap credentials, and deploys the Worker.
 >
 > Editing the registry URLs in the lockfile is not enough, because the package
 > hashes differ between registries. If the rerun reports a missing
-> `ONEMAP_EMAIL` or `ONEMAP_PASSWORD`, set them in the Worker's settings in the
-> Cloudflare dashboard.
+> `ONEMAP_EMAIL`, `ONEMAP_PASSWORD` or `TOKEN_ENCRYPTION_KEY`, set them in the
+> Worker's settings in the Cloudflare dashboard.
 
 To deploy from your own checkout instead:
 
-1. Set the OneMap credentials as secrets:
+1. Set the OneMap credentials and encryption key as secrets:
 
    ```sh
    npx wrangler secret put ONEMAP_EMAIL
    npx wrangler secret put ONEMAP_PASSWORD
+   openssl rand -base64 32 | npx wrangler secret put TOKEN_ENCRYPTION_KEY
    ```
 
 2. Deploy:
@@ -164,7 +179,7 @@ To deploy from your own checkout instead:
    `wrangler.jsonc`. Commit that change so later deploys reuse the namespace.
 
 To run the Worker locally, copy `.dev.vars.example` to `.dev.vars`, fill in the
-credentials, and run `npm run dev:worker`.
+credentials and an encryption key, and run `npm run dev:worker`.
 
 ## Development
 
@@ -193,6 +208,7 @@ src/
   json-fg.ts           Converts OneMap results to JSON-FG
   auth.ts              OneMap token handling
   store.ts             Store interface and in-memory implementation
+  encrypted-store.ts   Store wrapper that encrypts values at rest
   cloudflare/
     worker.ts          Workers entry point
     kv-store.ts        Store backed by Workers KV

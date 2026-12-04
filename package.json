@@ -37,6 +37,9 @@
       "ONEMAP_PASSWORD": {
         "description": "The password of your OneMap API account."
       },
+      "TOKEN_ENCRYPTION_KEY": {
+        "description": "Encrypts OneMap tokens stored in KV. Generate one with: openssl rand -base64 32"
+      },
       "ONEMAP_KV": {
         "description": "Stores OneMap tokens and cached postal code lookups. Created for you."
       }

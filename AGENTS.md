@@ -55,6 +55,10 @@ still bundles: `npx wrangler deploy --dry-run --outdir <scratch dir>`. Never run
   instead of checking expiry themselves. Any new implementation must check
   expiry on read rather than trust the backend, as `kv-store.ts` does with KV
   metadata. Most backends expire entries lazily or serve cached copies.
+- **Tokens are encrypted at rest in any shared store.** On Workers, the token
+  store is wrapped in `createEncryptedStore()`, and the Worker fails closed if
+  `TOKEN_ENCRYPTION_KEY` is missing or invalid. Never add a plaintext fallback.
+  The postal code cache is public data and stays unencrypted.
 - **Default `fetch` must stay wrapped:** `(...args) => globalThis.fetch(...args)`.
   Workers throws "Illegal invocation" if `fetch` is called detached.
 - **Platform code lives in its own directory.** Cloudflare-specific code goes in
