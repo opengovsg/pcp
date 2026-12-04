@@ -1,4 +1,4 @@
-import type { SetOptions, Store } from './store.ts'
+import type { SetOptions, Store } from './index.ts'
 
 const KEY_BYTES = 32
 const IV_BYTES = 12

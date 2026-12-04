@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createEncryptedStore, decodeEncryptionKey } from '../encrypted-store.ts'
-import { createMemoryStore, type SetOptions, type Store } from '../store.ts'
+import { createEncryptedStore, decodeEncryptionKey } from '../encrypted.ts'
+import { createMemoryStore, type SetOptions, type Store } from '../index.ts'
 
 const KEY_A = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=' // bytes 0..31
 const KEY_B = 'ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=' // bytes 32..63

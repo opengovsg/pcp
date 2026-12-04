@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createMemoryStore, setBestEffort, type Store } from '../store.ts'
+import { createMemoryStore, setBestEffort, type Store } from '../index.ts'
 
 test('setBestEffort writes the value', async () => {
   const store = createMemoryStore<string>()

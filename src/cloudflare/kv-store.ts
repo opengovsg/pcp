@@ -1,4 +1,4 @@
-import type { Store } from '../store.ts'
+import type { Store } from '../store/index.ts'
 
 /**
  * The subset of Cloudflare's KVNamespace binding that the store uses.
