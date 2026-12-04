@@ -10,6 +10,20 @@
   // Deploy to Cloudflare button), and `wrangler deploy` writes its id back here.
   "kv_namespaces": [{ "binding": "ONEMAP_KV" }],
 
+  // Limits each caller IP to 100 requests per 10 seconds (10/s sustained). The Worker answers
+  // 429 beyond that (see src/cloudflare/worker.ts).
+  //
+  // Cloudflare counts per location and approximately, so this guards against abuse and is not
+  // an exact quota. Counts are per window, so a caller can use the whole allowance in one
+  // burst.
+  //
+  // `period` can only be 10 or 60. Keep it in step with RATE_LIMIT_RETRY_AFTER_SECONDS in
+  // worker.ts. `namespace_id` must be unique within your Cloudflare account: bindings that
+  // share one share their counters.
+  "ratelimits": [
+    { "name": "RATE_LIMITER", "simple": { "limit": 100, "period": 10 }, "namespace_id": "7301" },
+  ],
+
   // Renews the OneMap refresh token in KV (see `scheduled` in src/cloudflare/worker.ts),
   // so that requests never have to. The refresh token lasts 30 days, so a weekly
   // run (Mondays 03:00 Singapore time, Sundays 19:00 UTC) leaves several tries before it expires. The access

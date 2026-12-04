@@ -259,6 +259,76 @@ test('a scheduled run fails visibly when OneMap rejects the credentials', async 
   )
 })
 
+/** A stand-in for the Workers Rate Limiting binding: allows `allowed` calls, then refuses. */
+function fakeRateLimiter(allowed: number) {
+  const keys: string[] = []
+  return {
+    keys,
+    async limit({ key }: { key: string }) {
+      keys.push(key)
+      return { success: keys.length <= allowed }
+    },
+  }
+}
+
+const searchFrom = (e: Env, ip?: string) =>
+  worker.fetch(
+    new Request('https://pcp.example.workers.dev/search?searchVal=018956', {
+      headers: ip ? { 'CF-Connecting-IP': ip } : {},
+    }),
+    e,
+  )
+
+test('rate limits each caller by IP, answering 429 once over the limit without calling OneMap', async () => {
+  const api = fakeOneMap()
+  const limiter = fakeRateLimiter(1)
+  const e = env({ RATE_LIMITER: limiter })
+
+  const first = await searchFrom(e, '203.0.113.7')
+  const second = await searchFrom(e, '203.0.113.7')
+
+  assert.equal(first.status, 200)
+  assert.equal(second.status, 429)
+  assert.equal(second.headers.get('Retry-After'), '10')
+  assert.deepEqual(await second.json(), { error: 'Too many requests' })
+  assert.deepEqual(limiter.keys, ['203.0.113.7', '203.0.113.7'])
+  assert.equal(api.count(DEFAULT_MCP_GATEWAY_URL), 1)
+})
+
+test('uses a shared key for requests that carry no caller IP', async () => {
+  fakeOneMap()
+  const limiter = fakeRateLimiter(10)
+
+  await searchFrom(env({ RATE_LIMITER: limiter }))
+
+  assert.deepEqual(limiter.keys, ['unknown'])
+})
+
+test('serves requests normally when no rate limiter is bound', async () => {
+  fakeOneMap()
+
+  const res = await searchFrom(env(), '203.0.113.7')
+
+  assert.equal(res.status, 200)
+})
+
+test('fails open, and logs, when the rate limiter throws', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  fakeOneMap()
+  const e = env({
+    RATE_LIMITER: {
+      async limit() {
+        throw new Error('limiter unavailable')
+      },
+    },
+  })
+
+  const res = await searchFrom(e, '203.0.113.7')
+
+  assert.equal(res.status, 200)
+  assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /Rate limiter failed/)
+})
+
 test('routes unknown paths to a 404', async () => {
   fakeOneMap()
   const res = await worker.fetch(new Request('https://pcp.example.workers.dev/nope'), env())
