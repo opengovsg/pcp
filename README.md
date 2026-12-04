@@ -96,6 +96,26 @@ returns at least one result. Each combination of parameters is cached
 separately, for one year, so changes such as a redeveloped housing estate are
 eventually picked up. Empty results and errors are never cached.
 
+### Rate limits
+
+If you send lookups too fast, PCP answers **429 Too Many Requests**. Wait for
+the number of seconds in the `Retry-After` header, then try again.
+
+PCP caches postal code lookups. Every other lookup goes to OneMap, which
+may limit the request rate. PCP will retry a few times before it gives up.
+
+- **Running locally:** PCP itself doesn't limit how fast you send requests.
+  Take extra care (especially when deploying this to production) to ensure that
+  some rate limiting or access control is in place, to prevent your OneMap
+  account being flagged for abuse.
+
+- **On Cloudflare Workers:** anyone with your URL can send requests, and each
+  uncached lookup uses your credentials and your allowance. So the Worker
+  limits each IP address to 100 `/search` requests every 10 seconds, then
+  answers 429 with `Retry-After: 10`. To change this, edit `ratelimits` in
+  `wrangler.jsonc`. The count is approximate, so it guards against abuse and
+  isn't an exact quota.
+
 ## Running locally
 
 You need a current Node.js LTS release. PCP runs its TypeScript directly with
