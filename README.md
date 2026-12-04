@@ -39,8 +39,10 @@ Responses:
   (up to three attempts in all, with jittered backoff). The response has a
   `Retry-After: 1` header and the body
   `{"error": "OneMap is rate limiting requests"}`. Nothing is cached. Callers
-  should back off and try again, and keep their own request rate down: PCP does
-  not limit it.
+  should back off and try again, and keep their request rate down.
+  On Cloudflare Workers, a caller that sends too many requests gets a 429 of
+  its own, with `Retry-After: 10` and the body
+  `{"error": "Too many requests"}`.
 - **502**: OneMap or its token endpoints returned an error. The body is
   `{"error": "<message>"}`.
 

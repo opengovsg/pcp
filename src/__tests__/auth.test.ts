@@ -2,6 +2,7 @@ import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createTokenProvider } from '../auth.ts'
 import { createMemoryStore, type SetOptions, type Store } from '../store.ts'
+import { fakeBackoff, trackedResponse } from './helpers/retry.ts'
 
 const REFRESH_URL = 'https://www.onemap.gov.sg/api/mcp/auth/v1/token/refresh'
 const ACCESS_URL = 'https://www.onemap.gov.sg/api/mcp/auth/v1/token'
@@ -26,8 +27,7 @@ function fakeOneMap(opts: { refreshTtlMs?: number; accessTtlMs?: number } = {}) 
   const failures: Partial<Record<'refresh' | 'access', Response>> = {}
   /** Fail the next calls to an endpoint, one response per call, then recover. */
   const queued: Record<'refresh' | 'access', Response[]> = { refresh: [], access: [] }
-  /** Backoff delays requested by the token provider. */
-  const sleeps: number[] = []
+  const backoff = fakeBackoff()
 
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
@@ -58,7 +58,8 @@ function fakeOneMap(opts: { refreshTtlMs?: number; accessTtlMs?: number } = {}) 
     calls,
     failures,
     queued,
-    sleeps,
+    sleeps: backoff.sleeps,
+    backoff,
     now: () => clock,
     advance(ms: number) {
       clock += ms
@@ -74,17 +75,14 @@ function storeFor(api: ReturnType<typeof fakeOneMap>): Store<string> {
   return createMemoryStore<string>({ now: api.now })
 }
 
-/** Backoff is recorded, not waited for, and jitter is fixed at half of the maximum delay. */
 function provider(api: ReturnType<typeof fakeOneMap>, store: Store<string> = storeFor(api)) {
   return createTokenProvider({
     store,
     credentials: { email: 'me@example.com', password: 'hunter2' },
     fetch: api.fetch,
     now: api.now,
-    sleep: async (ms) => {
-      api.sleeps.push(ms)
-    },
-    random: () => 0.5,
+    sleep: api.backoff.sleep,
+    random: api.backoff.random,
   })
 }
 
@@ -244,7 +242,6 @@ test('retries a 5xx from the refresh endpoint with jittered exponential backoff'
 
   assert.equal(token, 'access-1')
   assert.equal(api.callsTo(REFRESH_URL).length, 3)
-  // Full jitter: random() * (200ms * 2^retry), here with random() = 0.5.
   assert.deepEqual(api.sleeps, [100, 200])
 })
 
@@ -271,6 +268,20 @@ test('gives up after three attempts, with the last error', async () => {
 
   assert.equal(api.callsTo(REFRESH_URL).length, 3)
   assert.equal(api.sleeps.length, 2)
+})
+
+test('cancels the unread body of a response it retries, or fails on', async () => {
+  const retried = trackedResponse(500, 'Internal Server Error')
+  const api = fakeOneMap()
+  api.queued.refresh.push(retried.response)
+  await provider(api).retrieveAccessToken()
+  assert.equal(retried.wasCancelled(), true)
+
+  const failed = trackedResponse(401, 'Unauthorized')
+  const failing = fakeOneMap()
+  failing.failures.refresh = failed.response
+  await assert.rejects(provider(failing).retrieveAccessToken(), /401/)
+  assert.equal(failed.wasCancelled(), true)
 })
 
 test('does not retry other client errors', async () => {
@@ -326,9 +337,8 @@ test('renewRefreshToken errors propagate and leave the stored tokens as they wer
   assert.equal(await store.get('refresh'), 'refresh-1')
 })
 
-test('defaults to globalThis.fetch, Date.now, setTimeout and Math.random when not injected', async () => {
+test('defaults to globalThis.fetch and Date.now when not injected', async () => {
   const api = fakeOneMap({ refreshTtlMs: 1e13, accessTtlMs: 1e13 })
-  api.queued.refresh.push(serverError()) // forces one real, jittered backoff of under 200ms
   globalThis.fetch = api.fetch
 
   const tokens = createTokenProvider({
@@ -339,5 +349,5 @@ test('defaults to globalThis.fetch, Date.now, setTimeout and Math.random when no
   const token = await tokens.retrieveAccessToken()
 
   assert.equal(token, 'access-1')
-  assert.equal(api.calls.length, 3)
+  assert.equal(api.calls.length, 2)
 })

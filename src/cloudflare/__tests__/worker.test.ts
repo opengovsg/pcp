@@ -53,8 +53,13 @@ function env(overrides: Partial<Env> = {}): Env {
   }
 }
 
-const search = (e: Env, query = 'searchVal=018956') =>
-  worker.fetch(new Request(`https://pcp.example.workers.dev/search?${query}`), e)
+const search = (e: Env, query = 'searchVal=018956', ip?: string) =>
+  worker.fetch(
+    new Request(`https://pcp.example.workers.dev/search?${query}`, {
+      headers: ip ? { 'CF-Connecting-IP': ip } : {},
+    }),
+    e,
+  )
 
 test('serves a search end to end, keeping tokens and the cache in KV', async () => {
   const api = fakeOneMap()
@@ -271,21 +276,13 @@ function fakeRateLimiter(allowed: number) {
   }
 }
 
-const searchFrom = (e: Env, ip?: string) =>
-  worker.fetch(
-    new Request('https://pcp.example.workers.dev/search?searchVal=018956', {
-      headers: ip ? { 'CF-Connecting-IP': ip } : {},
-    }),
-    e,
-  )
-
 test('rate limits each caller by IP, answering 429 once over the limit without calling OneMap', async () => {
   const api = fakeOneMap()
   const limiter = fakeRateLimiter(1)
   const e = env({ RATE_LIMITER: limiter })
 
-  const first = await searchFrom(e, '203.0.113.7')
-  const second = await searchFrom(e, '203.0.113.7')
+  const first = await search(e, undefined, '203.0.113.7')
+  const second = await search(e, undefined, '203.0.113.7')
 
   assert.equal(first.status, 200)
   assert.equal(second.status, 429)
@@ -295,19 +292,35 @@ test('rate limits each caller by IP, answering 429 once over the limit without c
   assert.equal(api.count(DEFAULT_MCP_GATEWAY_URL), 1)
 })
 
-test('uses a shared key for requests that carry no caller IP', async () => {
+test('does not limit a request that carries no caller IP', async () => {
   fakeOneMap()
-  const limiter = fakeRateLimiter(10)
+  const limiter = fakeRateLimiter(0)
 
-  await searchFrom(env({ RATE_LIMITER: limiter }))
+  const res = await search(env({ RATE_LIMITER: limiter }))
 
-  assert.deepEqual(limiter.keys, ['unknown'])
+  assert.equal(res.status, 200)
+  assert.deepEqual(limiter.keys, [])
+})
+
+test('only /search counts against the limit', async () => {
+  fakeOneMap()
+  const limiter = fakeRateLimiter(0)
+
+  const res = await worker.fetch(
+    new Request('https://pcp.example.workers.dev/nope', {
+      headers: { 'CF-Connecting-IP': '203.0.113.7' },
+    }),
+    env({ RATE_LIMITER: limiter }),
+  )
+
+  assert.equal(res.status, 404)
+  assert.deepEqual(limiter.keys, [])
 })
 
 test('serves requests normally when no rate limiter is bound', async () => {
   fakeOneMap()
 
-  const res = await searchFrom(env(), '203.0.113.7')
+  const res = await search(env(), undefined, '203.0.113.7')
 
   assert.equal(res.status, 200)
 })
@@ -323,7 +336,7 @@ test('fails open, and logs, when the rate limiter throws', async (t) => {
     },
   })
 
-  const res = await searchFrom(e, '203.0.113.7')
+  const res = await search(e, undefined, '203.0.113.7')
 
   assert.equal(res.status, 200)
   assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /Rate limiter failed/)

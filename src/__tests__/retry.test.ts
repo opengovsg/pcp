@@ -1,18 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { withRetry } from '../retry.ts'
-
-/** Backoff is recorded, not waited for, and jitter is fixed at half of the maximum delay. */
-function deps() {
-  const sleeps: number[] = []
-  return {
-    sleeps,
-    sleep: async (ms: number) => {
-      sleeps.push(ms)
-    },
-    random: () => 0.5,
-  }
-}
+import { fakeBackoff } from './helpers/retry.ts'
 
 /** An attempt that returns each result in turn, then the last one again. */
 function attempts<T>(...results: T[]) {
@@ -24,7 +13,7 @@ function attempts<T>(...results: T[]) {
 }
 
 test('returns the first result without waiting when it is not retryable', async () => {
-  const d = deps()
+  const d = fakeBackoff()
   const a = attempts('ok')
 
   assert.equal(await withRetry(a.run, (r) => r !== 'ok', d), 'ok')
@@ -34,7 +23,7 @@ test('returns the first result without waiting when it is not retryable', async 
 })
 
 test('retries with jittered exponential backoff until a result is not retryable', async () => {
-  const d = deps()
+  const d = fakeBackoff()
   const a = attempts('busy', 'busy', 'ok')
 
   assert.equal(await withRetry(a.run, (r) => r === 'busy', d), 'ok')
@@ -45,7 +34,7 @@ test('retries with jittered exponential backoff until a result is not retryable'
 })
 
 test('returns the last result after three attempts, rather than throwing', async () => {
-  const d = deps()
+  const d = fakeBackoff()
   const a = attempts('busy-1', 'busy-2', 'busy-3', 'ok')
 
   assert.equal(await withRetry(a.run, (r) => r.startsWith('busy'), d), 'busy-3')
@@ -55,7 +44,7 @@ test('returns the last result after three attempts, rather than throwing', async
 })
 
 test('an attempt that throws propagates, without a retry', async () => {
-  const d = deps()
+  const d = fakeBackoff()
 
   await assert.rejects(
     withRetry(

@@ -13,11 +13,7 @@ export interface RateLimiterLike {
   limit(options: { key: string }): Promise<{ success: boolean }>
 }
 
-/**
- * What a rate-limited caller is told to wait, in seconds. This is the longest
- * the limiter's window can be, so it should match `period` in the `ratelimits`
- * binding in wrangler.jsonc.
- */
+/** What a rate-limited caller is told to wait: the `period` of the `ratelimits` binding. */
 const RATE_LIMIT_RETRY_AFTER_SECONDS = 10
 
 /** Bindings configured in wrangler.jsonc, plus secrets set with `wrangler secret put`. */
@@ -82,20 +78,18 @@ function clientFor(env: Env): OneMapClient {
 }
 
 /**
- * Whether the caller may proceed. Approximate by design: Cloudflare counts per
- * location and updates counts in the background, so a caller can briefly
- * exceed the limit, and one served by several locations gets a limit in each.
- * A caller is told apart by IP, which is all an anonymous proxy has, so callers
- * behind one shared IP share a limit. It fails open: a limiter that is missing
- * or erroring must not take the proxy down with it.
+ * Whether the caller may proceed. Only /search is limited, and only when the
+ * caller's IP is known: callers are told apart by IP, so callers behind one
+ * shared IP share a limit. Fails open: a limiter that is missing or erroring
+ * must not take the proxy down with it.
  */
 async function withinRateLimit(request: Request, env: Env): Promise<boolean> {
-  if (!env.RATE_LIMITER) {
+  const ip = request.headers.get('CF-Connecting-IP')
+  if (!env.RATE_LIMITER || !ip || new URL(request.url).pathname !== '/search') {
     return true
   }
   try {
-    const key = request.headers.get('CF-Connecting-IP') ?? 'unknown'
-    return (await env.RATE_LIMITER.limit({ key })).success
+    return (await env.RATE_LIMITER.limit({ key: ip })).success
   } catch (err) {
     console.warn(`Rate limiter failed, allowing the request: ${(err as Error).message}`)
     return true
@@ -123,15 +117,12 @@ export default {
   },
 
   /**
-   * Cron Trigger (see wrangler.jsonc): renews the OneMap refresh token in KV
-   * long before it expires, so requests find a fresh one already stored.
-   * Without this, isolates only notice an expired token at the same moment,
-   * and during a traffic spike they would all call OneMap's refresh endpoint at
-   * once. It starts failing at about 2.5 requests per second. Isolates share
-   * no memory, and KV is eventually consistent with no compare-and-swap, so
-   * they cannot coordinate that renewal themselves. The access token is not
-   * renewed here: its endpoint copes with a herd. Errors are rethrown so
-   * Cloudflare records the run as failed.
+   * Cron Trigger: renews the refresh token in KV well before it expires. Left
+   * to requests, every isolate would notice the expiry at once and call OneMap's
+   * refresh endpoint together, which starts failing at about 2.5 requests per
+   * second. Isolates share no memory, and KV has no compare-and-swap, so they
+   * cannot coordinate that themselves. The access token is left to requests: its
+   * endpoint copes with a herd. Rethrows so Cloudflare marks the run as failed.
    */
   async scheduled(_controller: unknown, env: Env): Promise<void> {
     try {

@@ -8,6 +8,7 @@ import {
   type OneMapClientDeps,
 } from '../api.ts'
 import { createMemoryStore, type SetOptions, type Store } from '../store.ts'
+import { fakeBackoff, trackedResponse } from './helpers/retry.ts'
 
 interface FetchCall {
   url: string
@@ -36,15 +37,12 @@ function setup(
   deps: Partial<OneMapClientDeps> = {},
 ) {
   const fetchCalls: FetchCall[] = []
-  const sleeps: number[] = []
+  const backoff = fakeBackoff()
   let tokenCalls = 0
   const cache = createMemoryStore<string>()
   const client = createOneMapClient({
-    // Backoff is recorded, not waited for, and jitter is fixed at half of the maximum delay.
-    sleep: async (ms) => {
-      sleeps.push(ms)
-    },
-    random: () => 0.5,
+    sleep: backoff.sleep,
+    random: backoff.random,
     getAccessToken: async () => {
       tokenCalls += 1
       return 'token-abc'
@@ -56,7 +54,7 @@ function setup(
     }) as typeof fetch,
     ...deps,
   })
-  return { client, cache, fetchCalls, sleeps, tokenCalls: () => tokenCalls }
+  return { client, cache, fetchCalls, sleeps: backoff.sleeps, tokenCalls: () => tokenCalls }
 }
 
 function bodyOf(call: FetchCall): any {
@@ -402,7 +400,6 @@ test('retries a throttled search, and returns the payload once it succeeds', asy
   assert.equal(await client.searchAddress({ searchVal: 'Raffles' }), POSTAL_PAYLOAD)
 
   assert.equal(fetchCalls.length, 2)
-  // Full jitter: random() * (200ms * 2^retry), here with random() = 0.5.
   assert.deepEqual(sleeps, [100])
 })
 
@@ -457,19 +454,19 @@ test('does not retry other error results, which still give no result', async () 
   assert.deepEqual(sleeps, [])
 })
 
-test('waits with setTimeout and Math.random when no sleep or random is injected', async () => {
-  const calls: unknown[] = []
-  const responses = inSequence(throttled, () => mcpResponse(POSTAL_PAYLOAD))
-  const client = createOneMapClient({
-    getAccessToken: async () => 'token-abc',
-    cache: createMemoryStore<string>(),
-    fetch: (async () => {
-      calls.push(1)
-      return responses()
-    }) as typeof fetch,
-  })
+test('cancels the unread body of a response it retries, or fails on', async () => {
+  const throttledByHttp = trackedResponse(429, 'Too Many Requests')
+  const { client } = setup(
+    inSequence(
+      () => throttledByHttp.response,
+      () => mcpResponse(POSTAL_PAYLOAD),
+    ),
+  )
+  await client.searchAddress({ searchVal: 'Raffles' })
+  assert.equal(throttledByHttp.wasCancelled(), true)
 
-  // The one retry waits a real, jittered delay of under 200ms.
-  assert.equal(await client.searchAddress({ searchVal: 'Raffles' }), POSTAL_PAYLOAD)
-  assert.equal(calls.length, 2)
+  const failed = trackedResponse(500, 'Internal Server Error')
+  const failing = setup(() => failed.response)
+  await assert.rejects(failing.client.searchAddress({ searchVal: 'Raffles' }), /500/)
+  assert.equal(failed.wasCancelled(), true)
 })

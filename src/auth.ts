@@ -32,6 +32,12 @@ function isRetryable(status: number): boolean {
   return status >= 500 || status === 429
 }
 
+/** Builds the error for a failed token request, and frees the unread response's connection. */
+function endpointError(name: string, res: Response): Error {
+  void res.body?.cancel()
+  return new Error(`${name} token endpoint error: ${res.status} ${res.statusText}`)
+}
+
 export function createTokenProvider({
   store,
   credentials,
@@ -63,7 +69,13 @@ export function createTokenProvider({
   function fetchWithRetry(url: string, init: RequestInit): Promise<Response> {
     return withRetry(
       () => fetch(url, init),
-      (res) => isRetryable(res.status),
+      (res) => {
+        const retry = isRetryable(res.status)
+        if (retry) {
+          void res.body?.cancel() // the response is dropped: free its connection
+        }
+        return retry
+      },
       { sleep, random },
     )
   }
@@ -77,7 +89,7 @@ export function createTokenProvider({
       body: JSON.stringify({ email: credentials.email, password: credentials.password }),
     })
     if (!res.ok) {
-      throw new Error(`Refresh token endpoint error: ${res.status} ${res.statusText}`)
+      throw endpointError('Refresh', res)
     }
     const data = await res.json()
     return {
@@ -105,7 +117,7 @@ export function createTokenProvider({
       body: JSON.stringify({ email: credentials.email, refreshToken }),
     })
     if (!res.ok) {
-      throw new Error(`Access token endpoint error: ${res.status} ${res.statusText}`)
+      throw endpointError('Access', res)
     }
     const data = await res.json()
     return {
@@ -134,13 +146,9 @@ export function createTokenProvider({
   }
 
   /**
-   * Replaces the stored refresh token with a new one, whether or not it is
-   * still fresh. Meant for a scheduled job on a shared store, so that requests
-   * find a fresh refresh token already stored, instead of every instance
-   * fetching one at the moment the old one runs out. It is the refresh
-   * endpoint that fails under concurrent load. Access tokens are left to
-   * requests, as that endpoint copes with a herd. If this fails, the stored
-   * token is untouched.
+   * Replaces the stored refresh token with a new one, even if it is still
+   * fresh. If this fails, the stored token is untouched. See `scheduled` in
+   * cloudflare/worker.ts for why.
    */
   async function renewRefreshToken(): Promise<void> {
     await storeToken('refresh', await rotateRefreshToken())

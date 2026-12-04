@@ -129,9 +129,11 @@ export function createOneMapClient({
     })
 
     if (res.status === 429) {
+      await res.body?.cancel() // the response is dropped: free its connection
       return { throttled: true }
     }
     if (!res.ok) {
+      await res.body?.cancel()
       throw new Error(`MCP endpoint error: ${res.status} ${res.statusText}`)
     }
 
