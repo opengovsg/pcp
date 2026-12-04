@@ -106,6 +106,8 @@ ONEMAP_PASSWORD=...
 # Optional:
 # PORT=3000
 # MCP_GATEWAY_URL=https://...
+# Origin used in JSON-FG links. Defaults to http://localhost:$PORT.
+# PUBLIC_URL=https://pcp.example.com
 ```
 
 Then start the server:
@@ -203,6 +205,7 @@ request.
 ```
 src/
   index.ts             Node server: wires up config and in-memory stores
+  node.ts              Adapts node:http requests to handler.ts
   handler.ts           /search routing, shared by Node and Workers
   api.ts               OneMap search client, with postal code caching
   json-fg.ts           Converts OneMap results to JSON-FG
