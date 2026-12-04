@@ -2,7 +2,7 @@
 import http from 'node:http'
 import { createOneMapClient } from './api.ts'
 import { createTokenProvider } from './auth.ts'
-import { handleRequest } from './handler.ts'
+import { handleRequest } from './handler/index.ts'
 import { createRequestListener, parsePublicUrl } from './node.ts'
 import { createMemoryStore } from './store.ts'
 

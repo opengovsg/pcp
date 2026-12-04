@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { OneMapRateLimitedError, type OneMapClient, type SearchParams } from '../api.ts'
-import { handleRequest } from '../handler.ts'
+import { OneMapRateLimitedError, type OneMapClient, type SearchParams } from '../../api.ts'
+import { handleRequest } from '../index.ts'
 
 function fakeClient(searchAddress: (params: SearchParams) => Promise<string | undefined>) {
   const calls: SearchParams[] = []
