@@ -35,6 +35,12 @@ Responses:
 - **400**: `f` is not a supported format.
 - **422**: on Node, `f=jsonfg` when `PUBLIC_URL` is not set. See
   [Public URL](#public-url).
+- **429**: OneMap is throttling requests, and still was after PCP retried
+  (up to three attempts in all, with jittered backoff). The response has a
+  `Retry-After: 1` header and the body
+  `{"error": "OneMap is rate limiting requests"}`. Nothing is cached. Callers
+  should back off and try again, and keep their own request rate down: PCP does
+  not limit it.
 - **502**: OneMap or its token endpoints returned an error. The body is
   `{"error": "<message>"}`.
 

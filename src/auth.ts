@@ -1,10 +1,8 @@
+import { withRetry, type RetryDeps } from './retry.ts'
 import { setBestEffort, type Store } from './store.ts'
 
 const MCP_AUTH_BASE = 'https://www.onemap.gov.sg/api/mcp'
 const RENEW_MARGIN_MS = 60_000
-/** Total tries per token request, counting the first. */
-const MAX_ATTEMPTS = 3
-const BACKOFF_BASE_MS = 200
 
 /** A token as issued by OneMap. */
 interface IssuedToken {
@@ -13,7 +11,7 @@ interface IssuedToken {
   expiresAt: number
 }
 
-export interface TokenProviderDeps {
+export interface TokenProviderDeps extends RetryDeps {
   /**
    * Holds the "refresh" and "access" tokens, each until a minute before it
    * expires. Relies on the Store contract that `get()` never returns an entry
@@ -23,10 +21,6 @@ export interface TokenProviderDeps {
   credentials: { email?: string; password?: string }
   fetch?: typeof fetch
   now?: () => number
-  /** Waits between retries. Injectable so tests need not wait. */
-  sleep?: (ms: number) => Promise<void>
-  /** Returns a number in [0, 1), for backoff jitter. */
-  random?: () => number
 }
 
 /**
@@ -45,8 +39,8 @@ export function createTokenProvider({
   // invocation" when fetch is called detached from its global.
   fetch = (...args) => globalThis.fetch(...args),
   now = Date.now,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  random = Math.random,
+  sleep,
+  random,
 }: TokenProviderDeps): {
   retrieveAccessToken(): Promise<string>
   renewRefreshToken(): Promise<void>
@@ -65,20 +59,13 @@ export function createTokenProvider({
     }
   }
 
-  /**
-   * Retries throttled and failed requests with exponential backoff and full
-   * jitter, so callers that fail together do not retry together. Once attempts
-   * run out the last response is returned for the caller to report.
-   */
-  async function fetchWithRetry(url: string, init: RequestInit): Promise<Response> {
-    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
-      const res = await fetch(url, init)
-      if (!isRetryable(res.status)) {
-        return res
-      }
-      await sleep(random() * BACKOFF_BASE_MS * 2 ** (attempt - 1))
-    }
-    return fetch(url, init)
+  /** Retries throttled and failed requests. Once attempts run out the last response is returned. */
+  function fetchWithRetry(url: string, init: RequestInit): Promise<Response> {
+    return withRetry(
+      () => fetch(url, init),
+      (res) => isRetryable(res.status),
+      { sleep, random },
+    )
   }
 
   async function rotateRefreshToken(): Promise<IssuedToken> {

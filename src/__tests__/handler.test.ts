@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { OneMapClient, SearchParams } from '../api.ts'
+import { OneMapRateLimitedError, type OneMapClient, type SearchParams } from '../api.ts'
 import { handleRequest } from '../handler.ts'
 
 function fakeClient(searchAddress: (params: SearchParams) => Promise<string | undefined>) {
@@ -197,4 +197,17 @@ test('f=jsonfg returns 502 when OneMap’s payload is unrecognisable', async () 
 
   assert.equal(res.status, 502)
   assert.deepEqual(await res.json(), { error: 'Unexpected OneMap response: not JSON' })
+})
+
+test('returns 429 with Retry-After when OneMap keeps throttling', async () => {
+  for (const query of ['', '&f=jsonfg']) {
+    const { client } = fakeClient(async () => {
+      throw new OneMapRateLimitedError()
+    })
+    const res = await handleRequest(new Request(`http://w/search?searchVal=018956${query}`), client)
+
+    assert.equal(res.status, 429, query)
+    assert.equal(res.headers.get('Retry-After'), '1')
+    assert.deepEqual(await res.json(), { error: 'OneMap is rate limiting requests' })
+  }
 })

@@ -1,4 +1,4 @@
-import type { OneMapClient } from './api.ts'
+import { OneMapRateLimitedError, type OneMapClient } from './api.ts'
 import { JSONFG_PLUS_PROFILE, toJsonFg } from './json-fg.ts'
 
 /**
@@ -27,8 +27,9 @@ function isFormat(value: string): value is Format {
  * @param oneMap - The client used to search OneMap.
  * @returns The search results in the requested format with status 200;
  *   400 if `searchVal` is missing or `f` is unsupported; 404 for any path
- *   other than /search; or 502 if OneMap fails or returns an unrecognisable
- *   response. Error bodies are JSON: `{ "error": "<message>" }`.
+ *   other than /search; 429, with `Retry-After`, if OneMap is still
+ *   throttling after retries; or 502 if OneMap fails or returns an
+ *   unrecognisable response. Error bodies are JSON: `{ "error": "<message>" }`.
  */
 export async function handleRequest(request: Request, oneMap: OneMapClient): Promise<Response> {
   const url = new URL(request.url)
@@ -82,6 +83,9 @@ export async function handleRequest(request: Request, oneMap: OneMapClient): Pro
       headers: { 'Content-Type': 'application/json' },
     })
   } catch (err) {
+    if (err instanceof OneMapRateLimitedError) {
+      return Response.json({ error: err.message }, { status: 429, headers: { 'Retry-After': '1' } })
+    }
     const message = err instanceof Error ? err.message : String(err)
     return Response.json({ error: message }, { status: 502 })
   }

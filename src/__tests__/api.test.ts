@@ -4,6 +4,7 @@ import {
   createOneMapClient,
   DEFAULT_MCP_GATEWAY_URL,
   DEFAULT_POSTAL_CODE_CACHE_TTL_SECONDS,
+  OneMapRateLimitedError,
   type OneMapClientDeps,
 } from '../api.ts'
 import { createMemoryStore, type SetOptions, type Store } from '../store.ts'
@@ -35,9 +36,15 @@ function setup(
   deps: Partial<OneMapClientDeps> = {},
 ) {
   const fetchCalls: FetchCall[] = []
+  const sleeps: number[] = []
   let tokenCalls = 0
   const cache = createMemoryStore<string>()
   const client = createOneMapClient({
+    // Backoff is recorded, not waited for, and jitter is fixed at half of the maximum delay.
+    sleep: async (ms) => {
+      sleeps.push(ms)
+    },
+    random: () => 0.5,
     getAccessToken: async () => {
       tokenCalls += 1
       return 'token-abc'
@@ -49,7 +56,7 @@ function setup(
     }) as typeof fetch,
     ...deps,
   })
-  return { client, cache, fetchCalls, tokenCalls: () => tokenCalls }
+  return { client, cache, fetchCalls, sleeps, tokenCalls: () => tokenCalls }
 }
 
 function bodyOf(call: FetchCall): any {
@@ -368,4 +375,101 @@ test('returnGeom, getAddrDetails and pageNum each get their own cache entry', as
   for (const params of variants) await client.searchAddress(params)
 
   assert.equal(fetchCalls.length, variants.length)
+})
+
+// --- throttling ---
+
+/** How the gateway reports that OneMap throttled a request: HTTP 200 with an error result. */
+const throttled = () =>
+  mcpResponse(
+    'Client error: API request failed with status: 429 - {"message":"Too Many Requests"}',
+    {
+      isError: true,
+    },
+  )
+
+/** Serves each response in turn, then the last one for any further calls. */
+function inSequence(...responses: (() => Response)[]) {
+  let i = 0
+  return () => responses[Math.min(i++, responses.length - 1)]()
+}
+
+test('retries a throttled search, and returns the payload once it succeeds', async () => {
+  const { client, fetchCalls, sleeps } = setup(
+    inSequence(throttled, () => mcpResponse(POSTAL_PAYLOAD)),
+  )
+
+  assert.equal(await client.searchAddress({ searchVal: 'Raffles' }), POSTAL_PAYLOAD)
+
+  assert.equal(fetchCalls.length, 2)
+  // Full jitter: random() * (200ms * 2^retry), here with random() = 0.5.
+  assert.deepEqual(sleeps, [100])
+})
+
+test('backs off further on each retry, and gets a token only once', async () => {
+  const { client, sleeps, tokenCalls } = setup(
+    inSequence(throttled, throttled, () => mcpResponse(POSTAL_PAYLOAD)),
+  )
+
+  await client.searchAddress({ searchVal: 'Raffles' })
+
+  assert.deepEqual(sleeps, [100, 200])
+  assert.equal(tokenCalls(), 1)
+})
+
+test('throws OneMapRateLimitedError once three attempts have all been throttled', async () => {
+  const { client, fetchCalls, sleeps, cache } = setup(throttled)
+
+  await assert.rejects(client.searchAddress({ searchVal: '018956' }), (err: unknown) => {
+    assert.ok(err instanceof OneMapRateLimitedError)
+    assert.equal(err.message, 'OneMap is rate limiting requests')
+    return true
+  })
+
+  assert.equal(fetchCalls.length, 3)
+  assert.equal(sleeps.length, 2)
+  // A throttle is never cached, even for a postal code.
+  assert.equal(await cache.get(JSON.stringify(['postal', '018956', null, null, null])), undefined)
+})
+
+test('treats an HTTP 429 from the gateway as throttling too', async () => {
+  const { client, fetchCalls } = setup(
+    inSequence(
+      () => new Response('slow down', { status: 429, statusText: 'Too Many Requests' }),
+      () => mcpResponse(POSTAL_PAYLOAD),
+    ),
+  )
+
+  assert.equal(await client.searchAddress({ searchVal: 'Raffles' }), POSTAL_PAYLOAD)
+  assert.equal(fetchCalls.length, 2)
+})
+
+test('does not retry other error results, which still give no result', async () => {
+  const { client, fetchCalls, sleeps } = setup(() =>
+    mcpResponse('Client error: API request failed with status: 400 - bad request', {
+      isError: true,
+    }),
+  )
+
+  assert.equal(await client.searchAddress({ searchVal: 'Raffles' }), undefined)
+
+  assert.equal(fetchCalls.length, 1)
+  assert.deepEqual(sleeps, [])
+})
+
+test('waits with setTimeout and Math.random when no sleep or random is injected', async () => {
+  const calls: unknown[] = []
+  const responses = inSequence(throttled, () => mcpResponse(POSTAL_PAYLOAD))
+  const client = createOneMapClient({
+    getAccessToken: async () => 'token-abc',
+    cache: createMemoryStore<string>(),
+    fetch: (async () => {
+      calls.push(1)
+      return responses()
+    }) as typeof fetch,
+  })
+
+  // The one retry waits a real, jittered delay of under 200ms.
+  assert.equal(await client.searchAddress({ searchVal: 'Raffles' }), POSTAL_PAYLOAD)
+  assert.equal(calls.length, 2)
 })
