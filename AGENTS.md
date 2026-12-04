@@ -23,9 +23,10 @@ still bundles: `npx wrangler deploy --dry-run --outdir <scratch dir>`. Never run
 
 - Single quotes, no semicolons. oxfmt enforces this, so run `npm run format`
   rather than formatting by hand.
-- Relative imports include the `.ts` extension (`import { x } from './api.ts'`).
-  Node runs the TypeScript source directly, and `tsc` rewrites the extensions
-  on build.
+- Relative imports include the `.ts` extension (`import { x } from './api.ts'`),
+  and a directory is imported through its `index.ts`
+  (`import { x } from '../store/index.ts'`). Node runs the TypeScript source
+  directly, and `tsc` rewrites the extensions on build.
 - Tests use `node:test` and `node:assert/strict`, and live in a `__tests__`
   directory next to the code they test. Shared test helpers go in
   `__tests__/helpers/`, not in `*.test.ts` files.
@@ -42,9 +43,10 @@ still bundles: `npx wrangler deploy --dry-run --outdir <scratch dir>`. Never run
 
 ## Architecture rules
 
-- **Keep the core runtime-agnostic.** `api.ts`, `auth.ts`, `store.ts` and
-  `handler.ts` must run on both Node and Cloudflare Workers. Do not use
-  `process.env` or `node:` modules in them. Pass configuration and dependencies
+- **Keep the core runtime-agnostic.** Everything in `src/` except `node/`,
+  `cloudflare/` and `index.ts` (that is, `handler/`, `onemap/` and `store/`)
+  must run on both Node and Cloudflare Workers. Do not use `process.env` or
+  `node:` modules in them. Pass configuration and dependencies
   in through factory arguments. Only entry points (`index.ts`,
   `cloudflare/worker.ts`) read the environment.
 - **State goes through `Store`.** Anything that must survive between requests
@@ -63,7 +65,8 @@ still bundles: `npx wrangler deploy --dry-run --outdir <scratch dir>`. Never run
   Workers throws "Illegal invocation" if `fetch` is called detached.
 - **Platform code lives in its own directory.** Cloudflare-specific code goes in
   `src/cloudflare/`, which the Node build (`tsconfig.build.json`) excludes.
-  Follow the same pattern for any new platform.
+  Node-specific code other than the entry point goes in `src/node/`. Follow the
+  same pattern for any new platform.
 
 ## Repository rules
 
