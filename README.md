@@ -275,19 +275,29 @@ request.
 
 ```
 src/
-  index.ts             Node server: wires up config and in-memory stores
-  node.ts              Adapts node:http requests to handler.ts
-  handler.ts           /search routing, shared by Node and Workers
-  api.ts               OneMap search client, with postal code caching
-  json-fg.ts           Converts OneMap results to JSON-FG
-  auth.ts              OneMap token handling
-  store.ts             Store interface and in-memory implementation
-  encrypted-store.ts   Store wrapper that encrypts values at rest
+  index.ts               Node server: wires up config and in-memory stores
+  handler/
+    index.ts             /search routing, shared by Node and Workers
+    json-fg.ts           Converts OneMap results to JSON-FG
+  onemap/
+    api.ts               OneMap search client, with postal code caching
+    auth.ts              OneMap token handling
+    retry.ts             Retry with jittered backoff, for both of the above
+  store/
+    index.ts             Store interface and in-memory implementation
+    encrypted.ts         Store wrapper that encrypts values at rest
+  node/
+    listener.ts          Adapts node:http requests to handler/
   cloudflare/
-    worker.ts          Workers entry point
-    kv-store.ts        Store backed by Workers KV
+    worker.ts            Workers entry point
+    kv-store.ts          Store backed by Workers KV
+```
+
+Tests sit in a `__tests__` directory next to the code they test.
+
 ```
 
 ## License
 
 [MIT](LICENSE)
+```
