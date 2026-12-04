@@ -3,7 +3,7 @@ import http from 'node:http'
 import { createOneMapClient } from './onemap/api.ts'
 import { createTokenProvider } from './onemap/auth.ts'
 import { handleRequest } from './handler/index.ts'
-import { createRequestListener, parsePublicUrl } from './node.ts'
+import { createRequestListener, parsePublicUrl } from './node/listener.ts'
 import { createMemoryStore } from './store/index.ts'
 
 const PORT = Number(process.env.PORT) || 3000

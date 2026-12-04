@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { createRequestListener, parsePublicUrl } from '../node.ts'
+import { createRequestListener, parsePublicUrl } from '../listener.ts'
 import { rawStatus } from './helpers/raw-http.ts'
 
 const ORIGIN = 'http://pcp.test'
