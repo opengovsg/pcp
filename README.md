@@ -111,7 +111,7 @@ may limit the request rate. PCP will retry a few times before it gives up.
 
 - **On Cloudflare Workers:** anyone with your URL can send requests, and each
   uncached lookup uses your credentials and your allowance. So the Worker
-  limits each IP address to 100 `/search` requests every 10 seconds, then
+  limits each IP address to 200 `/search` requests every 10 seconds, then
   answers 429 with `Retry-After: 10`. To change this, edit `ratelimits` in
   `wrangler.jsonc`. The count is approximate, so it guards against abuse and
   isn't an exact quota.
