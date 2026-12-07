@@ -211,3 +211,32 @@ test('returns 429 with Retry-After when OneMap keeps throttling', async () => {
     assert.deepEqual(await res.json(), { error: 'OneMap is rate limiting requests' })
   }
 })
+
+test('allows any origin on success and error responses', async () => {
+  for (const url of ['http://w/search?searchVal=x', 'http://w/search', 'http://w/other']) {
+    const { client } = ok()
+    const res = await handleRequest(
+      new Request(url, { headers: { Origin: 'https://a.example' } }),
+      client,
+    )
+
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*', url)
+    assert.equal(res.headers.get('Access-Control-Expose-Headers'), 'Retry-After, Link', url)
+  }
+})
+
+test('answers CORS preflight without calling OneMap', async () => {
+  const { client, calls } = ok()
+  const res = await handleRequest(
+    new Request('http://w/search?searchVal=x', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://a.example', 'Access-Control-Request-Method': 'GET' },
+    }),
+    client,
+  )
+
+  assert.equal(res.status, 204)
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*')
+  assert.equal(res.headers.get('Access-Control-Allow-Methods'), 'GET, HEAD, OPTIONS')
+  assert.equal(calls.length, 0)
+})

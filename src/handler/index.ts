@@ -31,7 +31,7 @@ function isFormat(value: string): value is Format {
  *   throttling after retries; or 502 if OneMap fails or returns an
  *   unrecognisable response. Error bodies are JSON: `{ "error": "<message>" }`.
  */
-export async function handleRequest(request: Request, oneMap: OneMapClient): Promise<Response> {
+async function route(request: Request, oneMap: OneMapClient): Promise<Response> {
   const url = new URL(request.url)
 
   if (url.pathname !== '/search') {
@@ -89,4 +89,33 @@ export async function handleRequest(request: Request, oneMap: OneMapClient): Pro
     const message = err instanceof Error ? err.message : String(err)
     return Response.json({ error: message }, { status: 502 })
   }
+}
+
+/** Lets browsers on any origin read responses. The API is public and GET-only. */
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  // Retry-After and Link are not readable cross-origin unless exposed.
+  'Access-Control-Expose-Headers': 'Retry-After, Link',
+}
+
+/**
+ * Serves {@link route} with CORS headers on every response, and answers
+ * preflight (`OPTIONS`) requests directly. Only GET (and HEAD) is allowed.
+ */
+export async function handleRequest(request: Request, oneMap: OneMapClient): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...CORS_HEADERS,
+        'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+        'Access-Control-Max-Age': '86400',
+      },
+    })
+  }
+  const response = await route(request, oneMap)
+  for (const [name, value] of Object.entries(CORS_HEADERS)) {
+    response.headers.set(name, value)
+  }
+  return response
 }
